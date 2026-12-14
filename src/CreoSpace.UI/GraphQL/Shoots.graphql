@@ -1,0 +1,31 @@
+query Shoots($from: DateTime!, $to: DateTime!) {
+  shoots(first: 100, where: { startUtc: { lt: $to }, endUtc: { gt: $from } }, order: [{ startUtc: ASC }]) {
+    nodes {
+      id code title type status startUtc endUtc reportingTimeUtc location
+      client { businessName }
+      project { key name }
+      crew { role member { id displayName } }
+    }
+  }
+}
+
+query SchedulingLookups {
+  members(first: 200, where: { isActive: { eq: true } }) { nodes { id displayName tier specialisation } }
+  projects(first: 200) { nodes { id key name clientId } }
+  equipment { id name category }
+}
+
+query CheckAvailability($start: DateTime!, $end: DateTime!, $reporting: DateTime, $members: [UUID!]!, $equipment: [UUID!], $ignore: UUID) {
+  checkShootAvailability(startUtc: $start, endUtc: $end, reportingTimeUtc: $reporting, memberIds: $members, equipmentIds: $equipment, ignoreShootId: $ignore) {
+    isBlocking
+    conflicts { kind resourceName message }
+  }
+}
+
+mutation CreateShoot($input: ShootInput!) {
+  createShoot(input: $input) { id code }
+}
+
+mutation SetShootStatus($id: UUID!, $status: ShootStatus!, $reason: String) {
+  setShootStatus(id: $id, status: $status, reason: $reason) { id status }
+}

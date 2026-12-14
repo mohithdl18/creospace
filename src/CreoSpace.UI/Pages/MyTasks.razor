@@ -1,0 +1,85 @@
+@page "/my-tasks"
+@inject ICreoSpaceClient Client
+
+<PageHeader Title="My Tasks" />
+
+<div style="display:flex;gap:10px;flex-wrap:wrap;margin-bottom:14px">
+    <div class="cs-pill-group" role="group" aria-label="Due filter">
+        @foreach (var (key, label) in Filters)
+        {
+            <button class="cs-pill @(Due == key ? "active" : "")" @onclick="() => Due = key">@label</button>
+        }
+    </div>
+    <SavedViewsMenu Page="myTasks" GetState="@(() => System.Text.Json.JsonSerializer.Serialize(new { due = Due }))" OnApply="ApplyView" />
+</div>
+
+@if (_error is not null) { <div class="cs-error">@_error <button class="cs-btn ghost sm" @onclick="LoadAsync">Retry</button></div> }
+else if (_tasks is null) { <div class="cs-skeleton" style="height:320px"></div> }
+else
+{
+    <div class="cs-card" style="padding:8px 8px 0">
+        @if (!Filtered.Any()) { <div class="cs-empty">No tasks here.</div> }
+        else
+        {
+            <table class="cs-table">
+                <thead><tr><th>Task</th><th>Project</th><th>Stage</th><th>Due</th><th>Priority</th></tr></thead>
+                <tbody>
+                    @foreach (var t in Filtered)
+                    {
+                        var overdue = t.DueDate is { } d && d < Today && t.Stage?.Category != StageCategory.Done;
+                        <tr>
+                            <td>
+                                <a href="javascript:void(0)" @onclick="() => { _open = t.Key; }" style="text-decoration:none">
+                                    <div class="cs-li-title">@t.Title</div>
+                                    <div class="cs-li-sub">@t.Key @if (t.IsBlocked) { <span class="cs-chip danger" style="margin-left:6px">Blocked</span> }
+                                        @if (t.ApprovalStatus == ApprovalStatus.RevisionRequested) { <span class="cs-chip warn" style="margin-left:6px">Revision requested</span> }</div>
+                                </a>
+                            </td>
+                            <td>@t.Project?.Name</td>
+                            <td><span class="cs-chip @(t.Stage?.Category == StageCategory.Done ? "lime" : "")">@t.Stage?.Name</span></td>
+                            <td style="@(overdue ? "color:#DC2626;font-weight:500" : "")">@(t.DueDate?.ToString("ddd dd MMM") ?? "—")</td>
+                            <td><span class="cs-prio @t.Priority"></span> @Format.Enum(t.Priority)</td>
+                        </tr>
+                    }
+                </tbody>
+            </table>
+        }
+    </div>
+}
+
+<TaskDrawer TaskKey="@_open" Open="_open is not null" OnClose="() => _open = null" OnChanged="LoadAsync" />
+
+@code {
+    private string? _open;
+    [SupplyParameterFromQuery(Name = "due")] public string? Due { get; set; }
+
+    private static readonly (string? Key, string Label)[] Filters = [(null, "All open"), ("today", "Due today"), ("overdue", "Overdue"), ("week", "This week"), ("done", "Done")];
+    private IReadOnlyList<IMyTasks_MyTasks_Nodes>? _tasks;
+    private string? _error;
+    private static DateOnly Today => DateOnly.FromDateTime(DateTime.Today);
+
+    private IEnumerable<IMyTasks_MyTasks_Nodes> Filtered => (_tasks ?? []).Where(t => Due switch
+    {
+        "today" => t.DueDate == Today && t.Stage?.Category != StageCategory.Done,
+        "overdue" => t.DueDate < Today && t.Stage?.Category != StageCategory.Done,
+        "week" => t.DueDate <= Today.AddDays(7) && t.Stage?.Category != StageCategory.Done,
+        "done" => t.Stage?.Category == StageCategory.Done,
+        _ => t.Stage?.Category != StageCategory.Done,
+    });
+
+    protected override Task OnInitializedAsync() => LoadAsync();
+
+    private void ApplyView(string json)
+    {
+        try { Due = System.Text.Json.Nodes.JsonNode.Parse(json)?["due"]?.GetValue<string?>(); }
+        catch (Exception) { /* ignore malformed views */ }
+    }
+
+    private async Task LoadAsync()
+    {
+        _error = null;
+        var r = await Client.MyTasks.ExecuteAsync();
+        if (r.IsErrorResult()) _error = r.Errors[0].Message;
+        else _tasks = r.Data!.MyTasks?.Nodes ?? [];
+    }
+}

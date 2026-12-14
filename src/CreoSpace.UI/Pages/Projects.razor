@@ -1,0 +1,196 @@
+@page "/projects"
+@inject ICreoSpaceClient Client
+@inject AppState State
+@inject ISnackbar Snackbar
+@inject NavigationManager Nav
+
+<PageHeader Title="Projects" />
+
+<div style="display:flex;gap:10px;flex-wrap:wrap;align-items:center;margin-bottom:14px">
+    <div class="cs-pill-group" role="group" aria-label="Status filter">
+        @foreach (var (key, label) in Filters) { <button class="cs-pill @(_filter == key ? "active" : "")" @onclick="() => _filter = key">@label</button> }
+    </div>
+    <div class="cs-topbar-spacer"></div>
+    @if (State.Can("CreateProjects")) { <button class="cs-btn dark" @onclick="() => Edit(null)"><MudIcon Icon="@Icons.Material.Filled.Add" Size="Size.Small" />New project</button> }
+</div>
+
+@if (_form is not null)
+{
+    <div class="cs-card" style="margin-bottom:16px">
+        <div class="cs-card-head"><h3>@(_editing is null ? "New project" : $"Edit {_editing.Key}")</h3></div>
+        <div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(200px,1fr));gap:12px">
+            <label class="cs-field">Name *<input @bind="_form.Name" @bind:event="oninput" maxlength="200" /></label>
+            <label class="cs-field">Key * <input @bind="_form.Key" @bind:event="oninput" maxlength="10" disabled="@(_editing is not null)" placeholder="e.g. TRI" style="text-transform:uppercase" /></label>
+            <label class="cs-field">Client
+                <select @bind="_form.ClientId"><option value="">Internal / none</option>@foreach (var c in _data?.Clients?.Nodes ?? []) { <option value="@c.Id">@c.BusinessName</option> }</select>
+            </label>
+            <label class="cs-field">Project manager
+                <select @bind="_form.ProjectManagerId">@foreach (var m in Managers) { <option value="@m.Id">@m.DisplayName</option> }</select>
+            </label>
+            <label class="cs-field">Workflow
+                <select @bind="_form.WorkflowId" disabled="@(_editing is not null)">@foreach (var w in _data?.Workflows ?? []) { <option value="@w.Id">@w.Name@(w.IsDefault ? " (default)" : "")</option> }</select>
+            </label>
+            <label class="cs-field">Priority
+                <select @bind="_form.Priority">@foreach (var p in Enum.GetValues<Priority>()) { <option value="@p">@Format.Enum(p)</option> }</select>
+            </label>
+            <label class="cs-field">Start<input type="date" @bind="_form.StartDate" /></label>
+            <label class="cs-field">Deadline<input type="date" @bind="_form.Deadline" /></label>
+            <label class="cs-field">Status
+                <select @bind="_form.Status">@foreach (var s in Enum.GetValues<ProjectStatus>()) { <option value="@s">@Format.Enum(s)</option> }</select>
+            </label>
+            <label class="cs-field">Visibility
+                <select @bind="_form.Visibility">
+                    <option value="@ProjectVisibility.Organisation">All managers</option>
+                    <option value="@ProjectVisibility.MembersOnly">Members only</option>
+                </select>
+            </label>
+        </div>
+        <label class="cs-field" style="margin-top:12px">Description<textarea @bind="_form.Description"></textarea></label>
+        <label class="cs-switch" style="margin-top:12px"><input type="checkbox" @bind="_form.UsesSprints" /> Use sprints (Scrum). Leave off for continuous production work.</label>
+        <div class="cs-card-sub" style="margin:14px 0 8px">Team: tap to add or remove</div>
+        <div style="display:flex;flex-wrap:wrap;gap:6px">
+            @foreach (var m in _data?.Members?.Nodes ?? [])
+            {
+                <button class="cs-chip @(_form.Members.Contains(m.Id) ? "dark" : "")" style="height:30px;cursor:pointer" @onclick="() => ToggleMember(m.Id)">@m.DisplayName</button>
+            }
+        </div>
+        @if (_formError is not null) { <div class="cs-error" style="margin-top:12px">@_formError</div> }
+        <div style="display:flex;gap:8px;justify-content:flex-end;margin-top:14px">
+            <button class="cs-btn ghost" @onclick="() => _form = null">Cancel</button>
+            <button class="cs-btn dark" disabled="@(_saving || string.IsNullOrWhiteSpace(_form.Name) || string.IsNullOrWhiteSpace(_form.Key))" @onclick="SaveAsync">Save project</button>
+        </div>
+    </div>
+}
+
+@if (_error is not null) { <div class="cs-error">@_error <button class="cs-btn ghost sm" @onclick="LoadAsync">Retry</button></div> }
+else if (_data is null) { <div class="cs-bento">@for (var i = 0; i < 3; i++) { <div class="span-4 cs-skeleton" style="height:200px"></div> }</div> }
+else if (!Shown.Any()) { <div class="cs-card"><div class="cs-empty">No projects here.</div></div> }
+else
+{
+    <div class="cs-bento">
+        @foreach (var p in Shown)
+        {
+            var prog = _progress.GetValueOrDefault(p.Id);
+            <div class="cs-card span-4" style="display:flex;flex-direction:column;gap:12px">
+                <div style="display:flex;gap:10px;align-items:center">
+                    <span class="cs-li-badge @(p.Status == ProjectStatus.Active ? "lime" : "")">@p.Key</span>
+                    <div class="cs-li-body"><div class="cs-li-title" style="font-size:.9375rem">@p.Name</div><div class="cs-li-sub">@(p.Client?.BusinessName ?? "Internal") · PM @(p.ProjectManager?.DisplayName ?? "—")</div></div>
+                    @if (prog is not null) { <span class="cs-chip @(prog.Health switch { "Critical" => "danger", "AtRisk" => "warn", _ => "ok" })">@Format.Enum(prog.Health)</span> }
+                </div>
+                <div>
+                    <div style="display:flex;justify-content:space-between" class="cs-card-sub"><span>@(prog?.DoneTasks ?? 0)/@(prog?.TotalTasks ?? 0) tasks done</span><span>@((prog?.PercentComplete ?? 0).ToString("0"))%</span></div>
+                    <div class="cs-bar lime" style="margin-top:6px"><span style="width:@((prog?.PercentComplete ?? 0).ToString(CultureInfo.InvariantCulture))%"></span></div>
+                </div>
+                <div style="display:flex;gap:6px;flex-wrap:wrap">
+                    <span class="cs-chip">@Format.Enum(p.Status)</span>
+                    @if (p.Deadline is { } d) { <span class="cs-chip @(d < DateOnly.FromDateTime(DateTime.Today) && p.Status == ProjectStatus.Active ? "danger" : "")">Due @d.ToString("dd MMM")</span> }
+                    @if (p.UsesSprints) { <span class="cs-chip dark">Sprints</span> }
+                    @if ((prog?.OverdueTasks ?? 0) > 0) { <span class="cs-chip danger">@prog!.OverdueTasks overdue</span> }
+                    @if ((prog?.BlockedTasks ?? 0) > 0) { <span class="cs-chip warn">@prog!.BlockedTasks blocked</span> }
+                </div>
+                <div style="display:flex;gap:6px;margin-top:auto">
+                    <a class="cs-btn dark sm" href="/board?project=@p.Key">Board</a>
+                    <a class="cs-btn ghost sm" href="/backlog?project=@p.Key">Backlog@(p.UsesSprints ? " & sprints" : "")</a>
+                    <span style="flex:1"></span>
+                    @if (State.Can("ManageProjects")) { <button class="cs-btn ghost sm" @onclick="() => Edit(p)">Edit</button> }
+                </div>
+            </div>
+        }
+    </div>
+}
+
+@code {
+    private sealed class ProjectForm
+    {
+        public string Name { get; set; } = "";
+        public string Key { get; set; } = "";
+        public string? Description { get; set; }
+        public Guid? ClientId { get; set; }
+        public Guid? ProjectManagerId { get; set; }
+        public Guid? WorkflowId { get; set; }
+        public Priority Priority { get; set; } = Priority.Medium;
+        public ProjectStatus Status { get; set; } = ProjectStatus.Active;
+        public ProjectVisibility Visibility { get; set; } = ProjectVisibility.Organisation;
+        public DateTime? StartDate { get; set; }
+        public DateTime? Deadline { get; set; }
+        public bool UsesSprints { get; set; }
+        public HashSet<Guid> Members { get; set; } = [];
+    }
+
+    private static readonly (string Key, string Label)[] Filters = [("active", "Active"), ("all", "All"), ("done", "Completed")];
+    private IProjectsOverviewResult? _data;
+    private Dictionary<Guid, IProjectProgress_ProjectProgress> _progress = [];
+    private ProjectForm? _form;
+    private IProjectsOverview_Projects_Nodes? _editing;
+    private string _filter = "active";
+    private string? _error, _formError;
+    private bool _saving;
+
+    private IEnumerable<IProjectsOverview_Members_Nodes> Managers => (_data?.Members?.Nodes ?? []).Where(m => m.Tier != AccountTier.Creative);
+
+    private IEnumerable<IProjectsOverview_Projects_Nodes> Shown => (_data?.Projects?.Nodes ?? []).Where(p => _filter switch
+    {
+        "active" => p.Status is ProjectStatus.Active or ProjectStatus.Planning or ProjectStatus.OnHold,
+        "done" => p.Status is ProjectStatus.Completed or ProjectStatus.Cancelled or ProjectStatus.Archived,
+        _ => true,
+    });
+
+    protected override Task OnInitializedAsync() => LoadAsync();
+
+    private async Task LoadAsync()
+    {
+        _error = null;
+        var r = await Client.ProjectsOverview.ExecuteAsync();
+        if (r.IsErrorResult()) { _error = r.Errors[0].Message; return; }
+        _data = r.Data;
+        var ids = _data!.Projects?.Nodes?.Select(p => p.Id).ToList() ?? [];
+        if (ids.Count > 0)
+        {
+            var pr = await Client.ProjectProgress.ExecuteAsync(ids);
+            _progress = pr.Data?.ProjectProgress.ToDictionary(x => x.ProjectId) ?? [];
+        }
+    }
+
+    private void Edit(IProjectsOverview_Projects_Nodes? p)
+    {
+        _editing = p;
+        _formError = null;
+        _form = p is null
+            ? new ProjectForm
+            {
+                ProjectManagerId = State.Me?.Member.Id,
+                WorkflowId = _data?.Workflows.FirstOrDefault(w => w.IsDefault)?.Id,
+                StartDate = DateTime.Today,
+            }
+            : new ProjectForm
+            {
+                Name = p.Name, Key = p.Key, Description = p.Description, ClientId = p.ClientId, ProjectManagerId = p.ProjectManagerId,
+                WorkflowId = p.WorkflowId, Priority = p.Priority, Status = p.Status, Visibility = p.Visibility, UsesSprints = p.UsesSprints,
+                StartDate = p.StartDate?.ToDateTime(TimeOnly.MinValue), Deadline = p.Deadline?.ToDateTime(TimeOnly.MinValue),
+                Members = p.Members.Select(m => m.MemberId).ToHashSet(),
+            };
+    }
+
+    private void ToggleMember(Guid id) { if (!_form!.Members.Remove(id)) _form.Members.Add(id); }
+
+    private async Task SaveAsync()
+    {
+        _saving = true; _formError = null;
+        var f = _form!;
+        var input = new ProjectInput
+        {
+            Name = f.Name.Trim(), Key = f.Key.Trim().ToUpperInvariant(), Description = f.Description, ClientId = f.ClientId,
+            ProjectManagerId = f.ProjectManagerId, WorkflowId = f.WorkflowId, Priority = f.Priority, Status = f.Status, Visibility = f.Visibility,
+            UsesSprints = f.UsesSprints, StartDate = f.StartDate is { } s ? DateOnly.FromDateTime(s) : null,
+            Deadline = f.Deadline is { } d ? DateOnly.FromDateTime(d) : null, MemberIds = f.Members.ToList(),
+        };
+        IOperationResult r = _editing is null
+            ? await Client.CreateProject.ExecuteAsync(input)
+            : await Client.UpdateProject.ExecuteAsync(_editing.Id, input, _editing.Version);
+        _saving = false;
+        if (r.Errors.Count > 0) { _formError = r.Errors[0].Message; return; }
+        Snackbar.Add(_editing is null ? $"Project {input.Key} created" : "Project saved", Severity.Success);
+        _form = null;
+        await LoadAsync();
+    }
+}

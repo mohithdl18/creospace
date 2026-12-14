@@ -1,0 +1,26 @@
+query ReviewQueue($status: [DeliverableStatus!]) {
+  deliverables(first: 100, where: { status: { in: $status } }, order: [{ updatedAtUtc: DESC }]) {
+    nodes {
+      id title status currentVersionNumber reviewDueUtc createdAtUtc updatedAtUtc taskId
+      task { key title assigneeId client { businessName accountManagerId } project { name } }
+      versions { id number submittedAtUtc submittedById notes assetUrl fileAssetId submittedBy { displayName } }
+    }
+  }
+}
+
+query ReviewThread($versionId: UUID!) {
+  reviewComments(versionId: $versionId) { id body timestampSeconds isResolved parentCommentId createdAtUtc author { id displayName } }
+}
+
+mutation AddReviewComment($versionId: UUID!, $body: String!, $ts: Decimal, $parent: UUID) {
+  addReviewComment(versionId: $versionId, body: $body, timestampSeconds: $ts, parentCommentId: $parent) { id }
+}
+
+mutation ResolveReviewComment($id: UUID!, $resolved: Boolean!) {
+  resolveReviewComment(commentId: $id, resolved: $resolved) { id isResolved }
+}
+
+query FileUrl($id: UUID!) {
+  fileDownloadUrl(id: $id)
+  files(where: { id: { eq: $id } }) { nodes { contentType fileName } }
+}

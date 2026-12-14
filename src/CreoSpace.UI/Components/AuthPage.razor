@@ -1,0 +1,166 @@
+@inject AuthSession Session
+@inject NavigationManager Nav
+
+<div class="cs-auth">
+    <section class="cs-auth-art">
+        <a class="cs-logo" href="/" style="margin:0"><span class="cs-logo-mark"></span><span class="cs-logo-text">CREO <b>SPACE</b></span></a>
+        <h2>One workspace for every <b>project</b>, production, person and deadline.</h2>
+        <div class="cs-stat-row" style="z-index:1;max-width:460px;color:#A3A3A3">
+            <div class="cs-stat" style="border-color:#262626"><div class="v" style="color:#fff">Kanban</div><div class="l">Boards &amp; sprints</div></div>
+            <div class="cs-stat" style="border-color:#262626"><div class="v" style="color:#fff">Shoots</div><div class="l">Crew &amp; conflicts</div></div>
+            <div class="cs-stat" style="border-color:#262626"><div class="v" style="color:#fff">Edits</div><div class="l">Reviews &amp; approvals</div></div>
+        </div>
+    </section>
+    <section class="cs-auth-form">
+        <UpdateBanner />
+        @if (Session.PendingMfaToken is not null)
+        {
+            <form @onsubmit="VerifyAsync" @onsubmit:preventDefault>
+                <div>
+                    <h1 style="font-size:1.75rem;font-weight:400;margin:0 0 4px">Two-step sign-in</h1>
+                    <div class="cs-card-sub">Enter the 6-digit code from your authenticator app. Lost your phone? Enter one of your recovery codes instead.</div>
+                </div>
+                <label class="cs-field">Code<input @bind="_code" required autocomplete="one-time-code" inputmode="numeric" maxlength="11" aria-label="Authentication code" /></label>
+                @if (_error is not null) { <div class="cs-error" role="alert">@_error</div> }
+                <button class="cs-btn dark" type="submit" disabled="@_busy" style="height:48px;justify-content:center">Verify</button>
+                <button class="cs-btn ghost" type="button" style="justify-content:center" @onclick="CancelMfa">Back</button>
+            </form>
+        }
+        else if (_forgot)
+        {
+            <form @onsubmit="ForgotAsync" @onsubmit:preventDefault>
+                <div>
+                    <h1 style="font-size:1.75rem;font-weight:400;margin:0 0 4px">Reset your password</h1>
+                    <div class="cs-card-sub">We'll email a link to choose a new password.</div>
+                </div>
+                @if (_info is not null) { <div class="cs-card" style="background:var(--cs-lime-soft);padding:12px" role="status">@_info</div> }
+                <label class="cs-field">Work email<input type="email" @bind="_email" required autocomplete="email" /></label>
+                @if (_error is not null) { <div class="cs-error" role="alert">@_error</div> }
+                <button class="cs-btn dark" type="submit" disabled="@_busy" style="height:48px;justify-content:center">Email me a link</button>
+                <button class="cs-btn ghost" type="button" style="justify-content:center" @onclick="() => { _forgot = false; _info = _error = null; }">Back to sign in</button>
+            </form>
+        }
+        else if (_inviteToken is not null)
+        {
+            <form @onsubmit="AcceptAsync" @onsubmit:preventDefault>
+                <div>
+                    <h1 style="font-size:1.75rem;font-weight:400;margin:0 0 4px">Join your team</h1>
+                    <div class="cs-card-sub">You've been invited to a CREO SPACE workspace. Choose a password to accept. If you already have a CREO SPACE login, enter its password.</div>
+                </div>
+                <label class="cs-field">Your name<input @bind="_name" maxlength="120" autocomplete="name" /></label>
+                <label class="cs-field">Password<input type="password" @bind="_password" required minlength="10" autocomplete="new-password" /></label>
+                <div class="cs-card-sub">At least 10 characters with an uppercase letter and a number.</div>
+                @if (_error is not null) { <div class="cs-error" role="alert">@_error</div> }
+                <button class="cs-btn dark" type="submit" disabled="@_busy" style="height:48px;justify-content:center">Accept invitation</button>
+                <button class="cs-btn ghost" type="button" style="justify-content:center" @onclick="UseSignIn">I'll sign in instead</button>
+            </form>
+        }
+        else
+        {
+        <form @onsubmit="SubmitAsync" @onsubmit:preventDefault>
+            <div>
+                <h1 style="font-size:1.75rem;font-weight:400;margin:0 0 4px">@(_register ? "Create your workspace" : "Welcome back")</h1>
+                <div class="cs-card-sub">@(_register ? "Set up your agency. You'll be its owner." : "Sign in to your agency workspace.")</div>
+            </div>
+
+            @if (_register)
+            {
+                <label class="cs-field">Agency name<input @bind="_org" required maxlength="160" autocomplete="organization" /></label>
+                <label class="cs-field">Your name<input @bind="_name" required maxlength="120" autocomplete="name" /></label>
+            }
+            <label class="cs-field">Work email<input type="email" @bind="_email" required autocomplete="email" /></label>
+            <label class="cs-field">Password<input type="password" @bind="_password" required minlength="@(_register ? 10 : 1)" autocomplete="@(_register ? "new-password" : "current-password")" /></label>
+            @if (_register)
+            {
+                <div class="cs-card-sub">At least 10 characters with an uppercase letter and a number.</div>
+            }
+
+            @if (_error is not null)
+            {
+                <div class="cs-error" role="alert">@_error</div>
+            }
+
+            <button class="cs-btn dark" type="submit" disabled="@_busy" style="height:48px;justify-content:center">
+                @if (_busy) { <MudProgressCircular Size="Size.Small" Indeterminate="true" Style="color:#fff" /> }
+                @(_register ? "Create workspace" : "Sign in")
+            </button>
+            <button class="cs-btn ghost" type="button" style="justify-content:center" @onclick="() => { _register = !_register; _error = null; }">
+                @(_register ? "I already have an account" : "Set up a new agency workspace")
+            </button>
+            @if (!_register)
+            {
+                <button class="cs-btn ghost" type="button" style="justify-content:center;border:0" @onclick="() => { _forgot = true; _error = null; }">Forgot password?</button>
+            }
+        </form>
+        }
+    </section>
+</div>
+
+@code {
+    private bool _register;
+    private bool _busy;
+    private string? _error;
+    private string _org = "", _name = "", _email = "", _password = "";
+
+    private string? _inviteToken, _info;
+    private string _code = "";
+    private bool _forgot;
+
+    private void CancelMfa()
+    {
+        Session.CancelMfa();
+        _error = null;
+        _code = "";
+    }
+
+    private async Task VerifyAsync()
+    {
+        _busy = true;
+        _error = await Session.VerifyMfaAsync(_code);
+        _busy = false;
+        if (_error is null) { _code = ""; Nav.NavigateTo("/"); }
+    }
+
+    private async Task ForgotAsync()
+    {
+        _busy = true; _error = null;
+        _error = await Session.ForgotPasswordAsync(_email.Trim());
+        _busy = false;
+        if (_error is null) _info = $"If {_email.Trim()} has a CREO SPACE account, a reset link is on its way. It works for a limited time.";
+    }
+
+    protected override void OnInitialized()
+    {
+        // Invitation emails link to /accept-invite?token=…
+        var uri = new Uri(Nav.Uri);
+        if (uri.AbsolutePath.Equals("/accept-invite", StringComparison.OrdinalIgnoreCase))
+        {
+            var q = Microsoft.AspNetCore.WebUtilities.QueryHelpers.ParseQuery(uri.Query);
+            if (q.TryGetValue("token", out var t)) _inviteToken = t.ToString();
+        }
+    }
+
+    private void UseSignIn()
+    {
+        _inviteToken = null;
+        Nav.NavigateTo("/");
+    }
+
+    private async Task AcceptAsync()
+    {
+        _busy = true;
+        _error = await Session.AcceptInvitationAsync(_inviteToken!, _password, string.IsNullOrWhiteSpace(_name) ? null : _name);
+        _busy = false;
+        if (_error is null) Nav.NavigateTo("/");
+    }
+
+    private async Task SubmitAsync()
+    {
+        _busy = true;
+        _error = null;
+        _error = _register
+            ? await Session.RegisterAsync(_org, _name, _email, _password)
+            : await Session.LoginAsync(_email, _password);
+        _busy = false;
+    }
+}

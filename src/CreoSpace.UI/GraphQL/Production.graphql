@@ -1,0 +1,45 @@
+query CalendarFeed($from: DateTime!, $to: DateTime!, $members: [UUID!], $clientId: UUID, $departmentId: UUID, $kinds: [CalendarItemKind!]) {
+  calendar(fromUtc: $from, toUtc: $to, memberIds: $members, clientId: $clientId, departmentId: $departmentId, kinds: $kinds) {
+    id kind title startUtc endUtc allDay status clientId projectId memberIds deepLink isOverdue
+  }
+}
+
+query CalendarLookups {
+  members(first: 200, where: { isActive: { eq: true } }) { nodes { id displayName departmentId } }
+  clients(first: 200) { nodes { id businessName } }
+  departments { id name }
+}
+
+query CalendarEventDetail($id: UUID!) {
+  calendarEvent(id: $id) { id title type startUtc endUtc allDay location instructions clientId projectId participantIds reminderMinutesBefore }
+}
+
+mutation SaveCalendarEvent($id: UUID, $input: CalendarEventInput!) { saveCalendarEvent(id: $id, input: $input) { id } }
+mutation DeleteCalendarEvent($id: UUID!) { deleteCalendarEvent(id: $id) }
+
+query EditorSchedule($from: LocalDate!, $to: LocalDate!) {
+  editingAssignments(first: 300, where: { status: { nin: [DELIVERED] } }, order: [{ deadlineUtc: ASC }]) {
+    nodes {
+      id code deliverableTitle status editorId startUtc deadlineUtc estimatedHours version editingType aspectRatio
+      task { key title project { key } client { businessName } }
+    }
+  }
+  members(first: 200, where: { isActive: { eq: true } }) { nodes { id displayName specialisation tier dailyCapacityHours } }
+  workload(from: $from, to: $to) { memberId displayName capacityHours committedHours utilisationPercent state }
+}
+
+mutation AssignEdit($id: UUID!, $input: EditingUpdateInput!, $version: Long) {
+  updateEditingAssignment(id: $id, input: $input, expectedVersion: $version) { id editorId status version }
+}
+
+query WorkloadRange($from: LocalDate!, $to: LocalDate!, $departmentId: UUID) {
+  workload(from: $from, to: $to, departmentId: $departmentId) {
+    memberId displayName department capacityHours committedHours leaveHours activeTasks overdueTasks utilisationPercent state
+  }
+  departments { id name }
+}
+
+query EquipmentList { allEquipment { id name category serialNumber isActive } }
+mutation SaveEquipment($id: UUID, $name: String!, $category: String, $serial: String, $active: Boolean!) {
+  saveEquipment(id: $id, name: $name, category: $category, serialNumber: $serial, isActive: $active) { id }
+}

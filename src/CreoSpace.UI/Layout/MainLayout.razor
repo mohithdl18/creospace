@@ -1,0 +1,322 @@
+@inherits LayoutComponentBase
+@implements IDisposable
+@inject AuthSession Session
+@inject AppState State
+@inject RealtimeClient Realtime
+@inject NavigationManager Nav
+@inject ISnackbar Snackbar
+@inject IDialogService Dialogs
+@inject IJSRuntime JS
+@inject AppUpdateState Updates
+
+@if (!_ready)
+{
+    <div class="cs-shell"><div class="cs-main"><div class="cs-skeleton" style="height:100%;min-height:80vh"></div></div></div>
+}
+else if (!Session.IsSignedIn)
+{
+    <AuthPage />
+}
+else
+{
+    <div class="cs-shell">
+        <nav class="cs-rail @(_expanded ? "expanded" : "")" aria-label="Main navigation">
+            <a class="cs-logo" href="/" title="CREO SPACE">
+                <span class="cs-logo-mark"></span>
+                <span class="cs-logo-text cs-nav-label">CREO <b>SPACE</b></span>
+            </a>
+            <div class="cs-rail-scroll">
+                @foreach (var item in VisibleNav.Where(n => n.Group == NavGroup.Main)) { @NavEntry(item) }
+                @foreach (var (group, title, icon) in Sections)
+                {
+                    var items = VisibleNav.Where(n => n.Group == group).ToList();
+                    if (items.Count == 0) continue;
+                    var open = IsOpen(group, items);
+                    <button class="cs-nav-item cs-nav-section @(open ? "open" : "")" aria-expanded="@open" title="@title" @onclick="() => Toggle(group, items)">
+                        <MudIcon Icon="@icon" />
+                        <span class="cs-nav-label">@title</span>
+                        <MudIcon Class="cs-nav-chevron" Icon="@(open ? Icons.Material.Outlined.ExpandLess : Icons.Material.Outlined.ExpandMore)" />
+                    </button>
+                    @if (open)
+                    {
+                        <div class="cs-nav-group">
+                            @foreach (var item in items) { @NavEntry(item) }
+                        </div>
+                    }
+                }
+            </div>
+            <div class="cs-rail-foot">
+                <button class="cs-nav-item" @onclick="() => _expanded = !_expanded" title="@(_expanded ? "Collapse" : "Expand") navigation" aria-expanded="@_expanded">
+                    <MudIcon Icon="@(_expanded ? Icons.Material.Outlined.KeyboardDoubleArrowLeft : Icons.Material.Outlined.KeyboardDoubleArrowRight)" />
+                    <span class="cs-nav-label">Collapse</span>
+                </button>
+                <button class="cs-nav-item" @onclick="SignOutAsync" title="Sign out">
+                    <MudIcon Icon="@Icons.Material.Outlined.Logout" />
+                    <span class="cs-nav-label">Sign out</span>
+                </button>
+            </div>
+        </nav>
+
+        <div class="cs-main">
+            <header class="cs-topbar">
+                <div style="min-width:0">
+                    <div class="cs-crumbs">@State.Me?.OrganisationName <span>·</span> @PageTitle.Crumb</div>
+                    <h1 tabindex="-1">@PageTitle.Title</h1>
+                </div>
+                <div class="cs-topbar-spacer"></div>
+                <GlobalSearch />
+                @if (State.Can("CreateTasks"))
+                {
+                    <button class="cs-btn dark cs-hide-mobile" @onclick="QuickCreateAsync"><MudIcon Icon="@Icons.Material.Filled.Add" Size="Size.Small" /> New task</button>
+                }
+                <a class="cs-icon-btn" href="/notifications" title="Notifications" aria-label="Notifications (@State.UnreadNotifications unread)">
+                    <MudIcon Icon="@Icons.Material.Outlined.Notifications" Size="Size.Small" />
+                    @if (State.UnreadNotifications > 0) { <span class="cs-dot"></span> }
+                </a>
+                <MudMenu AnchorOrigin="Origin.BottomRight" TransformOrigin="Origin.TopRight">
+                    <ActivatorContent>
+                        <div class="cs-avatar" title="@State.Me?.Member.DisplayName" style="cursor:pointer">@Format.Initials(State.Me?.Member.DisplayName ?? "?")</div>
+                    </ActivatorContent>
+                    <ChildContent>
+                        <div style="padding:12px 16px;min-width:220px">
+                            <div style="font-weight:500">@State.Me?.Member.DisplayName</div>
+                            <div class="cs-card-sub">@Format.Enum(State.Me?.Member.Tier ?? AccountTier.Creative) · @State.Me?.OrganisationName</div>
+                        </div>
+                        @if (State.Me?.Workspaces.Count > 1)
+                        {
+                            <MudDivider />
+                            @foreach (var ws in State.Me.Workspaces)
+                            {
+                                <MudMenuItem OnClick="() => SwitchAsync(ws.OrganisationId)">@ws.Name</MudMenuItem>
+                            }
+                        }
+                        <MudDivider />
+                        <MudMenuItem Icon="@Icons.Material.Outlined.Shield" Href="/account">Account &amp; security</MudMenuItem>
+                        <MudMenuItem Icon="@Icons.Material.Outlined.Logout" OnClick="SignOutAsync">Sign out</MudMenuItem>
+                    </ChildContent>
+                </MudMenu>
+            </header>
+            @if (_showShortcuts)
+            {
+                <div class="cs-card" role="dialog" aria-label="Keyboard shortcuts" style="position:fixed;right:24px;bottom:24px;z-index:60;width:280px;background:var(--cs-carbon);color:#fff">
+                    <div class="cs-card-head"><h3 style="color:#fff">Shortcuts</h3><button class="cs-btn ghost sm" style="color:#fff" @onclick="() => _showShortcuts = false">Close</button></div>
+                    @foreach (var (k, what) in Shortcuts)
+                    {
+                        <div style="display:flex;justify-content:space-between;padding:6px 0;font-size:13px"><span>@what</span><span class="cs-kbd" style="background:var(--cs-lime);color:#111">@k</span></div>
+                    }
+                </div>
+            }
+
+            <UpdateBanner />
+
+            @if (State.Me is { EmailConfirmed: false } && !_hideConfirm)
+            {
+                <div class="cs-card" role="status" style="display:flex;gap:10px;align-items:center;padding:10px 14px;margin-bottom:12px;background:var(--cs-lime-soft);flex-wrap:wrap">
+                    <MudIcon Icon="@Icons.Material.Outlined.MarkEmailRead" Size="Size.Small" />
+                    <span style="flex:1;font-size:13px">Confirm your email (@State.Me.Member.Email) so you can reset your password if you ever need to.</span>
+                    <button class="cs-btn ghost sm" @onclick="ResendConfirmAsync">Send link</button>
+                    <button class="cs-btn ghost sm" style="border:0" @onclick="() => _hideConfirm = true" aria-label="Dismiss">Later</button>
+                </div>
+            }
+
+            @if (State.LoadError is { } err)
+            {
+                <div class="cs-error"><MudIcon Icon="@Icons.Material.Outlined.WifiOff" Size="Size.Small" /> @err <button class="cs-btn ghost sm" @onclick="LoadAsync">Retry</button></div>
+            }
+
+            <CascadingValue Value="PageTitle">
+                <main class="cs-content">@Body</main>
+            </CascadingValue>
+        </div>
+
+        <nav class="cs-bottom-nav" aria-label="Mobile navigation">
+            <NavLink href="/" Match="NavLinkMatch.All"><MudIcon Icon="@Icons.Material.Outlined.SpaceDashboard" />Home</NavLink>
+            <NavLink href="/my-tasks"><MudIcon Icon="@Icons.Material.Outlined.TaskAlt" />My Tasks</NavLink>
+            <NavLink href="/calendar"><MudIcon Icon="@Icons.Material.Outlined.CalendarMonth" />Calendar</NavLink>
+            <NavLink href="/notifications"><MudIcon Icon="@Icons.Material.Outlined.Notifications" /><span>Alerts</span>@if (State.UnreadNotifications > 0) { <span class="cs-dot"></span> }</NavLink>
+            <NavLink href="/more"><MudIcon Icon="@Icons.Material.Outlined.Menu" />More</NavLink>
+        </nav>
+    </div>
+}
+
+@code {
+    private bool _ready;
+    private bool _expanded;
+    private PageTitleState PageTitle { get; } = new();
+
+    public enum NavGroup { Main, Additional, Admin }
+
+    public sealed record NavItem(string Label, string Href, string Icon, string? Permission, NavGroup Group = NavGroup.Main);
+
+    /// <summary>
+    /// Navigation adapts to the account tier (§6). Only screens that are built and wired to the API appear here;
+    /// the rest of the spec's navigation is listed in HANDOVER.md and is not shown as dead links.
+    /// The AI assistant slot is reserved in this list but intentionally absent (§24).
+    /// </summary>
+    private static readonly (string Key, string What)[] Shortcuts = [("Ctrl/⌘ K", "Search"), ("/", "Search"), ("N", "New task"), ("?", "Show / hide this list"), ("Esc", "Close search")];
+
+    /// <summary>Everyday screens first; less frequent ones sit in collapsible sections so the rail stays short.</summary>
+    public static readonly NavItem[] AllNav =
+    [
+        new("Overview", "/", Icons.Material.Outlined.SpaceDashboard, null),
+        new("My Tasks", "/my-tasks", Icons.Material.Outlined.TaskAlt, null),
+        new("Kanban Board", "/board", Icons.Material.Outlined.ViewKanban, null),
+        new("Projects", "/projects", Icons.Material.Outlined.FolderOpen, null),
+        new("Clients", "/clients", Icons.Material.Outlined.Storefront, null),
+        new("Calendar", "/calendar", Icons.Material.Outlined.CalendarMonth, null),
+        new("Shoot Schedule", "/shoots", Icons.Material.Outlined.Videocam, null),
+        new("Reviews", "/reviews", Icons.Material.Outlined.RateReview, null),
+
+        new("Backlog & Sprints", "/backlog", Icons.Material.Outlined.ViewList, null, NavGroup.Additional),
+        new("Editor Schedule", "/editing", Icons.Material.Outlined.Movie, null, NavGroup.Additional),
+        new("Files & Assets", "/files", Icons.Material.Outlined.Folder, null, NavGroup.Additional),
+        new("Workload", "/workload", Icons.Material.Outlined.Speed, "ViewWorkload", NavGroup.Additional),
+        new("Reports", "/reports", Icons.Material.Outlined.Insights, "ViewReports", NavGroup.Additional),
+        new("Team", "/team", Icons.Material.Outlined.Groups, null, NavGroup.Additional),
+        new("Equipment", "/equipment", Icons.Material.Outlined.CameraAlt, "ManageShoots", NavGroup.Additional),
+        new("Notifications", "/notifications", Icons.Material.Outlined.Notifications, null, NavGroup.Additional),
+
+        new("Automations", "/automations", Icons.Material.Outlined.Bolt, "ManageAutomations", NavGroup.Admin),
+        new("Workspace", "/workspace", Icons.Material.Outlined.Business, "ManageOrganisationSettings", NavGroup.Admin),
+        new("Settings", "/settings", Icons.Material.Outlined.Settings, "ManageWorkflows", NavGroup.Admin),
+    ];
+
+    private static readonly (NavGroup Group, string Title, string Icon)[] Sections =
+    [
+        (NavGroup.Additional, "Additional", Icons.Material.Outlined.Apps),
+        (NavGroup.Admin, "Admin", Icons.Material.Outlined.AdminPanelSettings),
+    ];
+
+    // null = follow the current page (open when you're on one of its screens); true/false = the person's choice.
+    private readonly Dictionary<NavGroup, bool> _sectionOpen = [];
+
+    private bool IsOpen(NavGroup group, List<NavItem> items) =>
+        _sectionOpen.TryGetValue(group, out var open) ? open : items.Any(i => IsCurrent(i.Href));
+
+    private void Toggle(NavGroup group, List<NavItem> items)
+    {
+        _sectionOpen[group] = !IsOpen(group, items);
+        if (!_expanded && _sectionOpen[group]) _expanded = true; // show labels when opening a section from the icon rail
+    }
+
+    private bool IsCurrent(string href)
+    {
+        var path = "/" + Nav.ToBaseRelativePath(Nav.Uri).Split('?', '#')[0];
+        return href == "/" ? path == "/" : path.StartsWith(href, StringComparison.OrdinalIgnoreCase);
+    }
+
+    private RenderFragment NavEntry(NavItem item) => __builder =>
+    {
+        <NavLink class="cs-nav-item" href="@item.Href" Match="@(item.Href == "/" ? NavLinkMatch.All : NavLinkMatch.Prefix)" title="@item.Label">
+            <MudIcon Icon="@item.Icon" />
+            <span class="cs-nav-label">@item.Label</span>
+        </NavLink>
+    };
+
+    private IEnumerable<NavItem> VisibleNav => AllNav.Where(n => n.Permission is null || State.Can(n.Permission));
+
+    protected override async Task OnInitializedAsync()
+    {
+        PageTitle.Changed += OnStateChanged;
+        Session.Changed += OnSessionChanged;
+        State.Changed += OnStateChanged;
+        Realtime.NotificationReceived += OnNotification;
+        Nav.LocationChanged += (_, _) => InvokeAsync(StateHasChanged);
+        StartUpdateChecks();
+        await Session.InitialiseAsync();
+        if (Session.IsSignedIn) await LoadAsync();
+        _ready = true;
+    }
+
+    private async Task LoadAsync()
+    {
+        await State.LoadAsync();
+        await Realtime.StartAsync();
+    }
+
+    private void OnSessionChanged() => InvokeAsync(async () =>
+    {
+        if (Session.IsSignedIn) await LoadAsync();
+        else { State.Clear(); await Realtime.StopAsync(); }
+        StateHasChanged();
+    });
+
+    private void OnStateChanged() => InvokeAsync(StateHasChanged);
+
+    private void OnNotification(RealtimeNotification n) => InvokeAsync(() =>
+    {
+        State.UnreadNotifications++;
+        Snackbar.Add(n.Title, n.IsPriority ? Severity.Warning : Severity.Normal, o =>
+        {
+            if (n.DeepLink is { } link) o.OnClick = _ => { Nav.NavigateTo(link); return Task.CompletedTask; };
+        });
+        StateHasChanged();
+    });
+
+    private async Task QuickCreateAsync()
+    {
+        var dialog = await Dialogs.ShowAsync<CreateTaskDialog>("New task");
+        await dialog.Result;
+    }
+
+    private async Task SwitchAsync(Guid organisationId)
+    {
+        await Realtime.StopAsync();
+        if (await Session.SwitchWorkspaceAsync(organisationId) is { } error) Snackbar.Add(error, Severity.Error);
+        Nav.NavigateTo("/");
+    }
+
+    private async Task SignOutAsync()
+    {
+        await Realtime.StopAsync();
+        await Session.LogoutAsync();
+        Nav.NavigateTo("/");
+    }
+
+    private bool _hideConfirm;
+    private System.Threading.Timer? _updateTimer;
+
+    /// <summary>Checks for an app update now and every 4 hours while the app is open.</summary>
+    private void StartUpdateChecks()
+    {
+        if (!Updates.IsSupported || _updateTimer is not null) return;
+        _updateTimer = new System.Threading.Timer(_ => _ = InvokeAsync(Updates.CheckAsync), null, TimeSpan.FromSeconds(5), TimeSpan.FromHours(4));
+    }
+
+
+
+    private async Task ResendConfirmAsync()
+    {
+        var e = await Session.ResendConfirmationAsync();
+        Snackbar.Add(e ?? "Confirmation link sent. Check your inbox.", e is null ? Severity.Success : Severity.Error);
+        if (e is null) _hideConfirm = true;
+    }
+
+    private DotNetObjectReference<MainLayout>? _self;
+    private bool _keysBound, _showShortcuts;
+
+    protected override async Task OnAfterRenderAsync(bool firstRender)
+    {
+        if (_keysBound || !Session.IsSignedIn || !_ready) return;
+        _keysBound = true;
+        _self = DotNetObjectReference.Create(this);
+        try { await JS.InvokeVoidAsync("creoKeys.register", _self); }
+        catch (JSException) { _keysBound = false; } // script not loaded yet (first paint); try again next render
+    }
+
+    [JSInvokable]
+    public Task OnShortcut(string key) => InvokeAsync(async () =>
+    {
+        if (key == "n" && State.Can("CreateTasks")) await QuickCreateAsync();
+        else if (key == "?") { _showShortcuts = !_showShortcuts; StateHasChanged(); }
+    });
+
+    public void Dispose()
+    {
+        _updateTimer?.Dispose();
+        _self?.Dispose();
+        Session.Changed -= OnSessionChanged;
+        State.Changed -= OnStateChanged;
+        Realtime.NotificationReceived -= OnNotification;
+    }
+}

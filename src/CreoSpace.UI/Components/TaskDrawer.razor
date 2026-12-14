@@ -1,0 +1,491 @@
+@inject ICreoSpaceClient Client
+@inject AppState State
+@inject ISnackbar Snackbar
+@inject FileUploader Uploader
+@inject NavigationManager Nav
+
+@* Task detail panel (§11). Every edit goes through the API; controls only appear when the server would allow them. *@
+@if (Open)
+{
+    <div class="cs-drawer-scrim" @onclick="CloseAsync"></div>
+    <aside class="cs-drawer" role="dialog" aria-modal="true" aria-label="Task @TaskKey">
+        @if (_error is not null)
+        {
+            <div class="cs-drawer-head"><span class="cs-chip">@TaskKey</span><span style="flex:1"></span><CloseButton OnClick="CloseAsync" /></div>
+            <div class="cs-error" style="margin:20px">@_error</div>
+        }
+        else if (_t is null)
+        {
+            <div class="cs-drawer-head"><span class="cs-chip">@TaskKey</span><span style="flex:1"></span><CloseButton OnClick="CloseAsync" /></div>
+            <div style="padding:20px;display:flex;flex-direction:column;gap:12px">
+                <div class="cs-skeleton" style="height:36px"></div><div class="cs-skeleton" style="height:180px"></div><div class="cs-skeleton" style="height:240px"></div>
+            </div>
+        }
+        else
+        {
+            <div class="cs-drawer-head">
+                <span class="cs-chip dark">@_t.Key</span>
+                <span class="cs-chip">@_t.Project?.Name</span>
+                @if (_t.IsBlocked) { <span class="cs-chip danger">Blocked</span> }
+                <span style="flex:1"></span>
+                <button class="cs-btn ghost sm" @onclick="ToggleWatchAsync" title="Get notified about comments">
+                    <MudIcon Icon="@(IsWatching ? Icons.Material.Filled.Visibility : Icons.Material.Outlined.VisibilityOff)" Size="Size.Small" />@(IsWatching ? "Watching" : "Watch")
+                </button>
+                <CloseButton OnClick="CloseAsync" />
+            </div>
+
+            <div class="cs-drawer-body">
+                @if (CanEdit)
+                {
+                    <input class="cs-title-input" value="@_t.Title" @onchange="e => SaveAsync(new UpdateTaskInput { Title = e.Value?.ToString() })" aria-label="Title" maxlength="300" />
+                }
+                else
+                {
+                    <h2 class="cs-title-input" style="border:0">@_t.Title</h2>
+                }
+                <div class="cs-card-sub" style="margin:-6px 0 14px">@(_t.Client?.BusinessName is { } cn ? $"{cn} · " : "")created @_t.CreatedAtUtc.ToLocalTime().ToString("dd MMM yyyy")</div>
+
+                <div class="cs-meta-grid">
+                    <label>Stage
+                        <select value="@_t.StageId" @onchange="MoveAsync" disabled="@(!CanMove)">
+                            @foreach (var s in Stages) { <option value="@s.Id" disabled="@(!CanEnter(s) && s.Id != _t.StageId)">@s.Name</option> }
+                        </select>
+                    </label>
+                    <label>Assignee
+                        <select value="@(_t.AssigneeId?.ToString() ?? "")" @onchange="AssignAsync" disabled="@(!State.Can("AssignTasks"))">
+                            <option value="">Unassigned</option>
+                            @foreach (var m in _members) { <option value="@m.Id">@m.DisplayName</option> }
+                        </select>
+                    </label>
+                    <label>Priority
+                        <select value="@_t.Priority" @onchange="e => SaveAsync(new UpdateTaskInput { Priority = Enum.Parse<Priority>(e.Value!.ToString()!) })" disabled="@(!CanEdit)">
+                            @foreach (var p in Enum.GetValues<Priority>()) { <option value="@p">@Format.Enum(p)</option> }
+                        </select>
+                    </label>
+                    <label>Due date
+                        <input type="date" value="@_t.DueDate?.ToString("yyyy-MM-dd")" @onchange="SetDueAsync" disabled="@(!State.Can("ChangeDeadlines"))" />
+                    </label>
+                    <label>Type
+                        <select value="@_t.TaskTypeId" @onchange="e => SaveAsync(new UpdateTaskInput { TaskTypeId = Guid.Parse(e.Value!.ToString()!) })" disabled="@(!CanEdit)">
+                            @foreach (var tt in _types) { <option value="@tt.Id">@tt.Name</option> }
+                        </select>
+                    </label>
+                    <label>Estimate (h)
+                        <input type="number" min="0" step="0.5" value="@_t.EstimatedHours" disabled="@(!CanEdit)"
+                               @onchange="e => SaveAsync(new UpdateTaskInput { EstimatedHours = decimal.TryParse(e.Value?.ToString(), NumberStyles.Number, CultureInfo.InvariantCulture, out var h) ? h : null })" />
+                    </label>
+                    @if (_t.Project?.UsesSprints == true)
+                    {
+                        <label>Story points
+                            <input type="number" min="0" value="@_t.StoryPoints" disabled="@(!CanEdit)"
+                                   @onchange="e => SaveAsync(new UpdateTaskInput { StoryPoints = int.TryParse(e.Value?.ToString(), out var sp) ? sp : null })" />
+                        </label>
+                        <label>Sprint
+                            <select value="@(_t.SprintId?.ToString() ?? "")" @onchange="SetSprintAsync" disabled="@(!CanEdit)">
+                                <option value="">Backlog</option>
+                                @foreach (var s in _sprints.Where(s => s.State != SprintState.Completed || s.Id == _t.SprintId)) { <option value="@s.Id">@s.Name (@Format.Enum(s.State))</option> }
+                            </select>
+                        </label>
+                    }
+                    <div class="cs-meta-ro"><span>Logged</span><b>@_t.LoggedHours.ToString("0.#") h</b></div>
+                    <div class="cs-meta-ro"><span>Review</span><b>@Format.Enum(_t.ApprovalStatus)@(_t.RevisionCount > 0 ? $" · {_t.RevisionCount} rev" : "")</b></div>
+                </div>
+
+                @if (CanEdit || IsAssignee)
+                {
+                    <div class="cs-block-row">
+                        <label class="cs-switch"><input type="checkbox" checked="@_t.IsBlocked" @onchange="ToggleBlockedAsync" /> Blocked</label>
+                        @if (_t.IsBlocked) { <span class="cs-card-sub" style="flex:1">@(_t.BlockedReason ?? "No reason given")</span> }
+                        else { <input class="cs-inline-input" placeholder="Reason, if you block it" @bind="_blockReason" /> }
+                    </div>
+                }
+
+                <h4 class="cs-section">Description</h4>
+                @if (CanEdit)
+                {
+                    <textarea class="cs-textarea" rows="4" @bind="_description" placeholder="Brief, references, deliverable specs…"></textarea>
+                    @if (_description != (_t.Description ?? "")) { <button class="cs-btn dark sm" style="margin-top:6px" @onclick="() => SaveAsync(new UpdateTaskInput { Description = _description })">Save description</button> }
+                }
+                else
+                {
+                    <div class="cs-prose">@(string.IsNullOrWhiteSpace(_t.Description) ? "No description." : _t.Description)</div>
+                }
+
+                <h4 class="cs-section">Checklist <span class="cs-card-sub">@_t.Checklist.Count(c => c.IsDone)/@_t.Checklist.Count</span></h4>
+                <div class="cs-checklist">
+                    @foreach (var c in _t.Checklist.OrderBy(c => c.Order))
+                    {
+                        <label class="cs-check @(c.IsDone ? "done" : "")">
+                            <input type="checkbox" checked="@c.IsDone" disabled="@(!CanEdit && !IsAssignee)" @onchange="e => ToggleCheckAsync(c.Id, (bool)e.Value!)" /> @c.Text
+                        </label>
+                    }
+                    @if (CanEdit)
+                    {
+                        <div style="display:flex;gap:6px"><input class="cs-inline-input" placeholder="Add an item" @bind="_newCheck" @bind:event="oninput" @onkeydown="OnCheckKeyAsync" />
+                            <button class="cs-btn ghost sm" disabled="@string.IsNullOrWhiteSpace(_newCheck)" @onclick="AddCheckAsync">Add</button></div>
+                    }
+                </div>
+
+                <h4 class="cs-section">Attachments <span class="cs-card-sub">@_files.Count</span></h4>
+                <div style="display:flex;flex-direction:column;gap:6px">
+                    @foreach (var f in _files.Where(f => !_files.Any(o => o.PreviousVersionId == (f.PreviousVersionId ?? f.Id) && o.VersionNumber > f.VersionNumber)))
+                    {
+                        <div class="cs-attach">
+                            <MudIcon Icon="@(f.Storage == StorageKind.ExternalLink ? Icons.Material.Outlined.Link : Icons.Material.Outlined.AttachFile)" Size="Size.Small" />
+                            <button class="cs-li-title" style="flex:1;text-align:left;background:none;border:0;font:inherit;cursor:pointer;padding:0" @onclick="() => OpenFileAsync(f.Id)">@f.FileName</button>
+                            @if (f.VersionNumber > 1) { <span class="cs-chip">v@(f.VersionNumber)</span> }
+                            <span class="cs-li-sub">@(f.Storage == StorageKind.ExternalLink ? "link" : FileUploader.Size(f.SizeBytes))</span>
+                        </div>
+                    }
+                    @if (CanEdit || IsAssignee)
+                    {
+                        <div style="display:flex;gap:6px;flex-wrap:wrap">
+                            <label class="cs-btn ghost sm" style="cursor:pointer"><MudIcon Icon="@Icons.Material.Outlined.CloudUpload" Size="Size.Small" />@(_uploading ? "Uploading…" : "Upload or take photo")
+                                <InputFile OnChange="AttachAsync" multiple accept="image/*,video/*,.pdf,.doc,.docx,.zip,.psd,.ai,.svg" style="display:none" disabled="@_uploading" /></label>
+                            <input class="cs-inline-input" style="flex:1;min-width:160px" type="url" placeholder="…or paste a link (Drive, Frame.io)" @bind="_attachUrl" @bind:event="oninput" />
+                            <button class="cs-btn ghost sm" disabled="@string.IsNullOrWhiteSpace(_attachUrl)" @onclick="AttachLinkAsync">Add link</button>
+                        </div>
+                    }
+                </div>
+
+                @if (IsAssignee && !State.Can("ChangeDeadlines"))
+                {
+                    <details class="cs-details">
+                        <summary>Need more time? Request a deadline extension</summary>
+                        <div style="display:flex;gap:8px;flex-wrap:wrap;margin-top:8px">
+                            <input type="date" class="cs-inline-input" style="flex:0 0 160px" @bind="_extDate" />
+                            <input class="cs-inline-input" placeholder="Reason" @bind="_extReason" @bind:event="oninput" />
+                            <button class="cs-btn dark sm" disabled="@(_extDate is null || string.IsNullOrWhiteSpace(_extReason))" @onclick="RequestExtensionAsync">Send to manager</button>
+                        </div>
+                    </details>
+                }
+
+                <div class="cs-pill-group" style="margin:18px 0 12px" role="tablist">
+                    @foreach (var tab in new[] { "Comments", "Work & reviews", "Time", "History" })
+                    {
+                        <button class="cs-pill @(_tab == tab ? "active" : "")" role="tab" @onclick="() => _tab = tab">@tab</button>
+                    }
+                </div>
+
+                @if (_activity is null) { <div class="cs-skeleton" style="height:120px"></div> }
+                else if (_tab == "Comments")
+                {
+                    <div class="cs-list">
+                        @foreach (var c in _activity.TaskComments)
+                        {
+                            <div class="cs-list-item" style="align-items:flex-start">
+                                <span class="cs-avatar sm">@Format.Initials(c.Author?.DisplayName ?? "?")</span>
+                                <div class="cs-li-body"><div class="cs-li-sub"><b style="color:#171717;font-weight:500">@c.Author?.DisplayName</b> · @Format.Relative(c.CreatedAtUtc)</div>
+                                    <div style="white-space:pre-wrap;font-size:.8125rem;margin-top:2px">@c.Body</div>
+                                    @if (c.MentionedMemberIds.Count > 0) { <div class="cs-li-sub">Notified: @string.Join(", ", c.MentionedMemberIds.Select(Name))</div> }
+                                </div>
+                            </div>
+                        }
+                        @if (_activity.TaskComments.Count == 0) { <div class="cs-card-sub">No comments yet.</div> }
+                    </div>
+                    <textarea class="cs-textarea" rows="3" style="margin-top:10px" placeholder="Write a comment…" @bind="_comment" @bind:event="oninput"></textarea>
+                    <div style="display:flex;gap:6px;flex-wrap:wrap;align-items:center;margin-top:6px">
+                        <span class="cs-card-sub">Mention:</span>
+                        @foreach (var m in _members.Where(m => m.Id != State.Me?.Member.Id).Take(12))
+                        {
+                            <button class="cs-chip @(_mentions.Contains(m.Id) ? "dark" : "")" style="cursor:pointer" @onclick="() => ToggleMention(m.Id)">@@@m.DisplayName.Split(' ')[0]</button>
+                        }
+                        <span style="flex:1"></span>
+                        <button class="cs-btn dark sm" disabled="@(string.IsNullOrWhiteSpace(_comment) || _busy)" @onclick="CommentAsync">Post</button>
+                    </div>
+                }
+                else if (_tab == "Work & reviews")
+                {
+                    @foreach (var d in _activity.Deliverables?.Nodes ?? [])
+                    {
+                        var latest = d.Versions.OrderByDescending(v => v.Number).FirstOrDefault();
+                        <div class="cs-card" style="padding:14px;margin-bottom:10px;box-shadow:none">
+                            <div style="display:flex;gap:8px;align-items:center"><b style="font-weight:500;flex:1">@d.Title</b><span class="cs-chip @(d.Status == DeliverableStatus.Approved ? "lime" : d.Status == DeliverableStatus.ChangesRequested ? "warn" : "")">@Format.Enum(d.Status)</span></div>
+                            @foreach (var v in d.Versions.OrderByDescending(v => v.Number))
+                            {
+                                <div class="cs-li-sub" style="margin-top:6px">v@(v.Number) · @Name(v.SubmittedById) · @Format.Relative(v.SubmittedAtUtc)
+                                    · <a href="/reviews/@d.Id">Review</a>
+                                    @if (v.Notes is { } n) { <div>@n</div> }
+                                </div>
+                            }
+                            @if (latest is not null && d.Status == DeliverableStatus.InReview && State.Can("ReviewWork"))
+                            {
+                                <textarea class="cs-textarea" rows="2" style="margin-top:8px" placeholder="Feedback (required to request changes)" @bind="_reviewNote" @bind:event="oninput"></textarea>
+                                <div style="display:flex;gap:6px;margin-top:6px;justify-content:flex-end">
+                                    <button class="cs-btn ghost sm" disabled="@string.IsNullOrWhiteSpace(_reviewNote)" @onclick="() => DecideAsync(latest.Id, ApprovalDecision.ChangesRequested)">Request changes</button>
+                                    @if (State.Can("ApproveDeliverables") && latest.SubmittedById != State.Me?.Member.Id)
+                                    {
+                                        <button class="cs-btn lime sm" @onclick="() => DecideAsync(latest.Id, ApprovalDecision.Approved)">Approve v@(latest.Number)</button>
+                                    }
+                                </div>
+                            }
+                        </div>
+                    }
+                    @if ((_activity.Deliverables?.Nodes?.Count ?? 0) == 0) { <div class="cs-card-sub" style="margin-bottom:10px">Nothing submitted yet.</div> }
+
+                    @if (IsAssignee || CanEdit)
+                    {
+                        var open = (_activity.Deliverables?.Nodes ?? []).Where(d => d.Status != DeliverableStatus.Approved).ToList();
+                        <h4 class="cs-section">Submit work for review</h4>
+                        <div style="display:flex;flex-direction:column;gap:8px">
+                            <select class="cs-inline-input" @bind="_submitTo">
+                                <option value="">New deliverable</option>
+                                @foreach (var d in open) { <option value="@d.Id">New version of "@d.Title"</option> }
+                            </select>
+                            @if (string.IsNullOrEmpty(_submitTo)) { <input class="cs-inline-input" placeholder="Deliverable title (e.g. Reel 9:16 – final)" @bind="_submitTitle" /> }
+                            <input class="cs-inline-input" type="url" placeholder="Link to the work (Drive, Frame.io, Vimeo…)" @bind="_submitUrl" @bind:event="oninput" />
+                            <label class="cs-btn ghost sm" style="cursor:pointer;align-self:flex-start">@(_submitFile is null ? "…or upload the file (up to 200 MB)" : $"Selected: {_submitFile.Name}")
+                                <InputFile OnChange="e => _submitFile = e.File" accept="video/*,image/*,.pdf" style="display:none" /></label>
+                            <input class="cs-inline-input" placeholder="Notes for the reviewer" @bind="_submitNotes" />
+                            <button class="cs-btn dark sm" style="align-self:flex-end" disabled="@((string.IsNullOrWhiteSpace(_submitUrl) && _submitFile is null) || _busy)" @onclick="SubmitAsync">@(_busy ? "Submitting…" : "Submit for review")</button>
+                        </div>
+                    }
+                }
+                else if (_tab == "Time")
+                {
+                    @if (IsAssignee || CanEdit)
+                    {
+                        <div style="display:flex;gap:6px;flex-wrap:wrap;margin-bottom:10px">
+                            <input type="date" class="cs-inline-input" style="flex:0 0 150px" @bind="_logDate" />
+                            <input type="number" class="cs-inline-input" style="flex:0 0 90px" min="0.25" max="24" step="0.25" placeholder="Hours" @bind="_logHours" @bind:event="oninput" />
+                            <input class="cs-inline-input" placeholder="What did you do?" @bind="_logNote" />
+                            <button class="cs-btn dark sm" disabled="@(_logHours is null or <= 0)" @onclick="LogTimeAsync">Log</button>
+                        </div>
+                    }
+                    <div class="cs-list">
+                        @foreach (var l in _activity.TimeLogs)
+                        {
+                            <div class="cs-list-item"><span class="cs-li-badge lime">@l.Hours.ToString("0.##")h</span>
+                                <div class="cs-li-body"><div class="cs-li-title">@Name(l.MemberId)</div><div class="cs-li-sub">@l.Date.ToString("ddd dd MMM") @(l.Note is null ? "" : $"· {l.Note}")</div></div></div>
+                        }
+                        @if (_activity.TimeLogs.Count == 0) { <div class="cs-card-sub">No time logged.</div> }
+                    </div>
+                }
+                else
+                {
+                    <div class="cs-list">
+                        @foreach (var h in _activity.TaskHistory)
+                        {
+                            <div class="cs-list-item"><div class="cs-li-body">
+                                <div class="cs-li-title" style="font-weight:400"><b style="font-weight:500">@(h.ActorMemberId is { } a ? Name(a) : "Automation")</b> @Describe(h)</div>
+                                <div class="cs-li-sub">@h.AtUtc.ToLocalTime().ToString("dd MMM, HH:mm")</div></div></div>
+                        }
+                    </div>
+                }
+            </div>
+        }
+    </aside>
+}
+
+@code {
+    [Parameter] public string? TaskKey { get; set; }
+    [Parameter] public bool Open { get; set; }
+    [Parameter] public EventCallback OnClose { get; set; }
+    /// <summary>Raised after any successful change so the host screen can refresh.</summary>
+    [Parameter] public EventCallback OnChanged { get; set; }
+
+    private ITaskDetail_Task? _t;
+    private ITaskActivityResult? _activity;
+    private IReadOnlyList<ITaskLookups_Members_Nodes> _members = [];
+    private IReadOnlyList<ITaskLookups_TaskTypes> _types = [];
+    private IReadOnlyList<ITaskLookups_Workflows> _workflows = [];
+    private IReadOnlyList<IProjectPlanning_Sprints> _sprints = [];
+    private string? _error, _description, _blockReason, _newCheck, _comment, _reviewNote, _extReason, _submitTo, _submitTitle, _submitUrl, _submitNotes, _logNote;
+    private DateTime? _extDate, _logDate = DateTime.Today;
+    private decimal? _logHours;
+    private string _tab = "Comments";
+    private IReadOnlyList<ITaskFiles_TaskFiles> _files = [];
+    private IBrowserFile? _submitFile;
+    private string? _attachUrl;
+    private bool _uploading;
+    private readonly HashSet<Guid> _mentions = [];
+    private string? _loadedKey;
+    private bool _busy;
+
+    private bool CanEdit => State.Can("EditAnyTask");
+    private bool IsAssignee => _t?.AssigneeId is { } a && a == State.Me?.Member.Id;
+    private bool CanMove => State.Can("MoveAnyTask") || IsAssignee;
+    private bool IsWatching => _t?.Collaborators.Any(c => c.MemberId == State.Me?.Member.Id) == true;
+    private IEnumerable<ITaskLookups_Workflows_Stages> Stages =>
+        _workflows.FirstOrDefault(w => w.Id == _t?.Project?.WorkflowId)?.Stages.OrderBy(s => s.Order) ?? Enumerable.Empty<ITaskLookups_Workflows_Stages>();
+
+    private bool CanEnter(ITaskLookups_Workflows_Stages s) =>
+        State.Can("MoveAnyTask") ? !s.IsApprovalStage || State.Can("ApproveDeliverables") : IsAssignee && s.ExecutionTeamCanEnter && !s.IsApprovalStage;
+
+    protected override async Task OnParametersSetAsync()
+    {
+        if (!Open || string.IsNullOrWhiteSpace(TaskKey) || TaskKey == _loadedKey) return;
+        _loadedKey = TaskKey;
+        _t = null; _activity = null; _error = null; _tab = "Comments";
+        if (_members.Count == 0)
+        {
+            var l = await Client.TaskLookups.ExecuteAsync();
+            if (!l.IsErrorResult()) { _members = l.Data!.Members?.Nodes ?? []; _types = l.Data.TaskTypes; _workflows = l.Data.Workflows; }
+        }
+        await ReloadAsync();
+    }
+
+    private async Task ReloadAsync()
+    {
+        var r = await Client.TaskDetail.ExecuteAsync(TaskKey!);
+        if (r.IsErrorResult()) { _error = r.Errors[0].Message; return; }
+        if (r.Data!.Task is null) { _error = $"Task {TaskKey} wasn't found, or you don't have access to it."; return; }
+        _t = r.Data.Task;
+        _description = _t.Description ?? "";
+        if (_t.Project?.UsesSprints == true)
+        {
+            var p = await Client.ProjectPlanning.ExecuteAsync(_t.ProjectId);
+            _sprints = p.Data?.Sprints ?? [];
+        }
+        var a = await Client.TaskActivity.ExecuteAsync(_t.Id);
+        _activity = a.Data;
+        _files = (await Client.TaskFiles.ExecuteAsync(_t.Id)).Data?.TaskFiles ?? [];
+    }
+
+    private async Task<bool> RunAsync(Func<Task<IOperationResult>> op, string? success = null)
+    {
+        _busy = true;
+        try
+        {
+            var r = await op();
+            if (r.Errors.Count > 0)
+            {
+                Snackbar.Add(r.Errors[0].Message, Severity.Error);
+                if (r.Errors[0].Code == "CONFLICT") await ReloadAsync();
+                return false;
+            }
+            if (success is not null) Snackbar.Add(success, Severity.Success);
+            await ReloadAsync();
+            await OnChanged.InvokeAsync();
+            return true;
+        }
+        finally { _busy = false; }
+    }
+
+    private Task SaveAsync(UpdateTaskInput input) => RunAsync(async () => await Client.UpdateTask.ExecuteAsync(_t!.Id, input, _t.Version));
+
+    private Task SetDueAsync(ChangeEventArgs e) =>
+        SaveAsync(DateOnly.TryParse(e.Value?.ToString(), CultureInfo.InvariantCulture, out var d) ? new UpdateTaskInput { DueDate = d } : new UpdateTaskInput { ClearDueDate = true });
+
+    private Task SetSprintAsync(ChangeEventArgs e) =>
+        SaveAsync(Guid.TryParse(e.Value?.ToString(), out var s) ? new UpdateTaskInput { SprintId = s } : new UpdateTaskInput { ClearSprint = true });
+
+    private Task ToggleBlockedAsync(ChangeEventArgs e) =>
+        SaveAsync(new UpdateTaskInput { IsBlocked = (bool)e.Value!, BlockedReason = (bool)e.Value! ? _blockReason : null });
+
+    private Task MoveAsync(ChangeEventArgs e) =>
+        RunAsync(async () => await Client.MoveTask.ExecuteAsync(new MoveTaskInput { TaskId = _t!.Id, ToStageId = Guid.Parse(e.Value!.ToString()!), ExpectedVersion = _t.Version }));
+
+    private Task AssignAsync(ChangeEventArgs e) =>
+        RunAsync(async () => await Client.AssignTask.ExecuteAsync(_t!.Id, Guid.TryParse(e.Value?.ToString(), out var m) ? m : null));
+
+    private Task ToggleCheckAsync(Guid itemId, bool done) => RunAsync(async () => await Client.SetChecklistItem.ExecuteAsync(_t!.Id, itemId, null, done));
+
+    private async Task AddCheckAsync()
+    {
+        if (string.IsNullOrWhiteSpace(_newCheck)) return;
+        if (await RunAsync(async () => await Client.SetChecklistItem.ExecuteAsync(_t!.Id, null, _newCheck.Trim(), null))) _newCheck = null;
+    }
+
+    private Task OnCheckKeyAsync(KeyboardEventArgs e) => e.Key == "Enter" ? AddCheckAsync() : Task.CompletedTask;
+
+    private void ToggleMention(Guid id) { if (!_mentions.Remove(id)) _mentions.Add(id); }
+
+    private async Task CommentAsync()
+    {
+        if (await RunAsync(async () => await Client.AddTaskComment.ExecuteAsync(_t!.Id, _comment!.Trim(), _mentions.ToList())))
+        { _comment = null; _mentions.Clear(); }
+    }
+
+    private async Task LogTimeAsync()
+    {
+        var date = DateOnly.FromDateTime(_logDate ?? DateTime.Today);
+        if (await RunAsync(async () => await Client.LogTime.ExecuteAsync(_t!.Id, date, _logHours!.Value, _logNote), "Time logged"))
+        { _logHours = null; _logNote = null; }
+    }
+
+    private async Task RequestExtensionAsync()
+    {
+        if (await RunAsync(async () => await Client.RequestExtension.ExecuteAsync(_t!.Id, DateOnly.FromDateTime(_extDate!.Value), _extReason!), "Request sent to your manager"))
+        { _extDate = null; _extReason = null; }
+    }
+
+    private Task ToggleWatchAsync() => RunAsync(async () => await Client.WatchTask.ExecuteAsync(_t!.Id, !IsWatching));
+
+    private async Task SubmitAsync()
+    {
+        Guid? fileId = null;
+        if (_submitFile is not null)
+        {
+            _busy = true;
+            var (uploaded, error) = await Uploader.UploadAsync(_submitFile, _t!.Id, category: "Deliverable");
+            _busy = false;
+            if (error is not null) { Snackbar.Add(error, Severity.Error); return; }
+            fileId = uploaded!.Id;
+        }
+        var input = new SubmitVersionInput
+        {
+            TaskId = _t!.Id,
+            DeliverableId = Guid.TryParse(_submitTo, out var d) ? d : null,
+            DeliverableTitle = string.IsNullOrWhiteSpace(_submitTitle) ? null : _submitTitle,
+            AssetUrl = string.IsNullOrWhiteSpace(_submitUrl) ? null : _submitUrl,
+            FileAssetId = fileId,
+            Notes = _submitNotes,
+        };
+        if (await RunAsync(async () => await Client.SubmitVersion.ExecuteAsync(input), "Submitted for review"))
+        { _submitUrl = _submitNotes = _submitTitle = _submitTo = null; _submitFile = null; }
+    }
+
+    private async Task DecideAsync(Guid versionId, ApprovalDecision decision)
+    {
+        var input = new ReviewDecisionInput { VersionId = versionId, Decision = decision, Note = _reviewNote, Source = ApprovalSource.Internal };
+        if (await RunAsync(async () => await Client.DecideDeliverable.ExecuteAsync(input), decision == ApprovalDecision.Approved ? "Approved" : "Changes requested"))
+            _reviewNote = null;
+    }
+
+    private async Task AttachAsync(InputFileChangeEventArgs e)
+    {
+        _uploading = true;
+        foreach (var file in e.GetMultipleFiles(10))
+        {
+            var (_, error) = await Uploader.UploadAsync(file, _t!.Id);
+            if (error is not null) Snackbar.Add($"{file.Name}: {error}", Severity.Error);
+        }
+        _uploading = false;
+        _files = (await Client.TaskFiles.ExecuteAsync(_t!.Id)).Data?.TaskFiles ?? [];
+    }
+
+    private async Task AttachLinkAsync()
+    {
+        var url = _attachUrl!.Trim();
+        var name = Uri.TryCreate(url, UriKind.Absolute, out var u) ? $"{u.Host} link" : "Link";
+        if (await RunAsync(async () => await Client.AddFileLink.ExecuteAsync(name, url, null, null, null, _t!.Id, null))) _attachUrl = null;
+        _files = (await Client.TaskFiles.ExecuteAsync(_t!.Id)).Data?.TaskFiles ?? [];
+    }
+
+    private async Task OpenFileAsync(Guid id)
+    {
+        var r = await Client.FileUrl.ExecuteAsync(id);
+        if (r.IsErrorResult()) { Snackbar.Add(r.Errors[0].Message, Severity.Error); return; }
+        Nav.NavigateTo(Uploader.Absolute(r.Data!.FileDownloadUrl), forceLoad: true);
+    }
+
+    private string Name(Guid memberId) => _members.FirstOrDefault(m => m.Id == memberId)?.DisplayName ?? "Someone";
+
+    private string Describe(ITaskActivity_TaskHistory h)
+    {
+        string Val(string? v) => v is null ? "none" : Guid.TryParse(v, out var g) ? (Stages.FirstOrDefault(s => s.Id == g)?.Name ?? _sprints.FirstOrDefault(s => s.Id == g)?.Name ?? Name(g)) : v;
+        return h.Field switch
+        {
+            "Created" => $"created {h.NewValue}",
+            "ExtensionRequested" => $"requested a new due date: {h.NewValue}",
+            _ => $"changed {h.Field.ToLowerInvariant()} from {Val(h.OldValue)} to {Val(h.NewValue)}",
+        };
+    }
+
+    private async Task CloseAsync()
+    {
+        _loadedKey = null;
+        await OnClose.InvokeAsync();
+    }
+}

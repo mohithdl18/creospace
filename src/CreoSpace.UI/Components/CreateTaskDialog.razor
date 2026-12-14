@@ -1,0 +1,85 @@
+@inject ICreoSpaceClient Client
+@inject ISnackbar Snackbar
+
+<MudDialog>
+    <DialogContent>
+        @if (_projects is null) { <div class="cs-skeleton" style="height:240px"></div> }
+        else
+        {
+            <div style="display:flex;flex-direction:column;gap:12px">
+                <label class="cs-field">Project
+                    <select @bind="_projectId">
+                        <option value="">Choose a project…</option>
+                        @foreach (var p in _projects) { <option value="@p.Id">@p.Key · @p.Name</option> }
+                    </select>
+                </label>
+                <label class="cs-field">Title<input @bind="_title" @bind:event="oninput" maxlength="300" placeholder="e.g. Diwali reel – edit 9:16 cut" /></label>
+                <label class="cs-field">Description<textarea @bind="_description"></textarea></label>
+                <div style="display:grid;grid-template-columns:1fr 1fr;gap:12px">
+                    <label class="cs-field">Assignee
+                        <select @bind="_assigneeId">
+                            <option value="">Unassigned</option>
+                            @foreach (var m in _members) { <option value="@m.Id">@m.DisplayName</option> }
+                        </select>
+                    </label>
+                    <label class="cs-field">Priority
+                        <select @bind="_priority">
+                            @foreach (var p in Enum.GetValues<Priority>()) { <option value="@p">@Format.Enum(p)</option> }
+                        </select>
+                    </label>
+                    <label class="cs-field">Due date<input type="date" @bind="_due" /></label>
+                    <label class="cs-field">Estimate (hours)<input type="number" min="0" step="0.5" @bind="_estimate" /></label>
+                </div>
+                @if (_error is not null) { <div class="cs-error">@_error</div> }
+            </div>
+        }
+    </DialogContent>
+    <DialogActions>
+        <button class="cs-btn ghost" @onclick="() => Dialog.Cancel()">Cancel</button>
+        <button class="cs-btn dark" disabled="@(_busy || _projectId is null || string.IsNullOrWhiteSpace(_title))" @onclick="SaveAsync">Create task</button>
+    </DialogActions>
+</MudDialog>
+
+@code {
+    [CascadingParameter] private IMudDialogInstance Dialog { get; set; } = default!;
+    [Parameter] public Guid? ProjectId { get; set; }
+
+    private IReadOnlyList<ISchedulingLookups_Projects_Nodes>? _projects;
+    private IReadOnlyList<ISchedulingLookups_Members_Nodes> _members = [];
+    private Guid? _projectId, _assigneeId;
+    private string _title = "";
+    private string? _description, _error;
+    private Priority _priority = Priority.Medium;
+    private DateTime? _due;
+    private decimal? _estimate;
+    private bool _busy;
+
+    protected override async Task OnInitializedAsync()
+    {
+        _projectId = ProjectId;
+        var r = await Client.SchedulingLookups.ExecuteAsync();
+        if (r.IsErrorResult()) { _error = r.Errors[0].Message; _projects = []; return; }
+        _projects = r.Data!.Projects?.Nodes ?? [];
+        _members = r.Data.Members?.Nodes ?? [];
+    }
+
+    private async Task SaveAsync()
+    {
+        _busy = true; _error = null;
+        var input = new CreateTaskInput
+        {
+            ProjectId = _projectId!.Value,
+            Title = _title.Trim(),
+            Description = _description,
+            AssigneeId = _assigneeId,
+            Priority = _priority,
+            DueDate = _due is { } d ? DateOnly.FromDateTime(d) : null,
+            EstimatedHours = _estimate,
+        };
+        var r = await Client.CreateTask.ExecuteAsync(input);
+        _busy = false;
+        if (r.IsErrorResult()) { _error = r.Errors[0].Message; return; }
+        Snackbar.Add($"Created {r.Data!.CreateTask.Key}", Severity.Success);
+        Dialog.Close(DialogResult.Ok(r.Data.CreateTask.Id));
+    }
+}

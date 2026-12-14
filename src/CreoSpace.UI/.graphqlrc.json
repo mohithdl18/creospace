@@ -1,0 +1,13 @@
+{
+  "schema": "schema.graphql",
+  "documents": "GraphQL/**/*.graphql",
+  "extensions": {
+    "strawberryShake": {
+      "name": "CreoSpaceClient",
+      "namespace": "CreoSpace.UI.GraphQL",
+      "url": "http://localhost:5199/graphql",
+      "records": { "inputs": false, "entities": false },
+      "transportProfiles": [ { "default": "Http", "subscription": "WebSocket" } ]
+    }
+  }
+}

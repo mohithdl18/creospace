@@ -1,0 +1,103 @@
+@page "/clients"
+@inject ICreoSpaceClient Client
+@inject AppState State
+@inject ISnackbar Snackbar
+
+<PageHeader Title="Clients" />
+
+<div style="display:flex;gap:10px;flex-wrap:wrap;align-items:center;margin-bottom:14px">
+    <label class="cs-search" style="height:40px">
+        <MudIcon Icon="@Icons.Material.Outlined.Search" Size="Size.Small" />
+        <input placeholder="Search clients" @bind="_search" @bind:event="oninput" @bind:after="LoadAsync" aria-label="Search clients" />
+    </label>
+    <div class="cs-topbar-spacer"></div>
+    @if (_total is { } total) { <span class="cs-card-sub">@total clients</span> }
+    @if (State.Can("ManageClients"))
+    {
+        <button class="cs-btn dark" @onclick="() => _adding = !_adding"><MudIcon Icon="@Icons.Material.Filled.Add" Size="Size.Small" />New client</button>
+    }
+</div>
+
+@if (_adding)
+{
+    <div class="cs-card" style="margin-bottom:16px">
+        <div class="cs-card-head"><h3>New client</h3></div>
+        <div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(220px,1fr));gap:12px">
+            <label class="cs-field">Business name *<input @bind="_new.BusinessName" @bind:event="oninput" maxlength="200" /></label>
+            <label class="cs-field">Industry<input @bind="_new.Industry" /></label>
+            <label class="cs-field">Primary contact<input @bind="_new.PrimaryContactName" /></label>
+            <label class="cs-field">Email<input type="email" @bind="_new.Email" /></label>
+            <label class="cs-field">Phone<input type="tel" @bind="_new.Phone" /></label>
+            <label class="cs-field">Brand guidelines link<input type="url" @bind="_new.BrandGuidelinesUrl" /></label>
+        </div>
+        <label class="cs-field" style="margin-top:12px">Internal notes<textarea @bind="_new.InternalNotes"></textarea></label>
+        @if (_formError is not null) { <div class="cs-error" style="margin-top:12px">@_formError</div> }
+        <div style="display:flex;gap:8px;justify-content:flex-end;margin-top:14px">
+            <button class="cs-btn ghost" @onclick="() => _adding = false">Cancel</button>
+            <button class="cs-btn dark" disabled="@(_saving || string.IsNullOrWhiteSpace(_new.BusinessName))" @onclick="CreateAsync">Save client</button>
+        </div>
+    </div>
+}
+
+@if (_error is not null) { <div class="cs-error">@_error <button class="cs-btn ghost sm" @onclick="LoadAsync">Retry</button></div> }
+else if (_clients is null) { <div class="cs-skeleton" style="height:320px"></div> }
+else if (_clients.Count == 0) { <div class="cs-card"><div class="cs-empty">No clients @(string.IsNullOrWhiteSpace(_search) ? "yet" : "match your search").</div></div> }
+else
+{
+    <div class="cs-bento">
+        @foreach (var c in _clients)
+        {
+            <div class="cs-card span-4">
+                <div style="display:flex;gap:12px;align-items:center">
+                    <span class="cs-li-badge @(c.Status == ClientStatus.Active ? "lime" : "")">@Format.Initials(c.BusinessName)</span>
+                    <div class="cs-li-body">
+                        <div class="cs-li-title" style="font-size:.9375rem">@c.BusinessName</div>
+                        <div class="cs-li-sub">@c.Code@(c.Industry is null ? "" : $" · {c.Industry}")</div>
+                    </div>
+                    <span class="cs-chip @(c.Status == ClientStatus.Active ? "ok" : "")">@Format.Enum(c.Status)</span>
+                </div>
+                <div class="cs-stat-row" style="margin-top:16px">
+                    <div class="cs-stat"><div class="l">Contact</div><div style="font-size:.8125rem">@(c.PrimaryContactName ?? "—")</div></div>
+                    <div class="cs-stat"><div class="l">Account manager</div><div style="font-size:.8125rem">@(c.AccountManager?.DisplayName ?? "—")</div></div>
+                </div>
+                @if (c.Email is not null || c.Phone is not null)
+                {
+                    <div class="cs-card-sub" style="margin-top:10px">@c.Email @(c.Phone is null ? "" : $" · {c.Phone}")</div>
+                }
+            </div>
+        }
+    </div>
+}
+
+@code {
+    private IReadOnlyList<IClients_Clients_Nodes>? _clients;
+    private int? _total;
+    private string? _search, _error, _formError;
+    private bool _adding, _saving;
+    private ClientInput _new = NewInput();
+
+    private static ClientInput NewInput() => new() { BusinessName = "" };
+
+    protected override Task OnInitializedAsync() => LoadAsync();
+
+    private async Task LoadAsync()
+    {
+        _error = null;
+        var r = await Client.Clients.ExecuteAsync(string.IsNullOrWhiteSpace(_search) ? null : _search.Trim());
+        if (r.IsErrorResult()) { _error = r.Errors[0].Message; return; }
+        _clients = r.Data!.Clients?.Nodes ?? [];
+        _total = r.Data.Clients?.TotalCount;
+    }
+
+    private async Task CreateAsync()
+    {
+        _saving = true; _formError = null;
+        var r = await Client.CreateClient.ExecuteAsync(_new);
+        _saving = false;
+        if (r.IsErrorResult()) { _formError = r.Errors[0].Message; return; }
+        Snackbar.Add($"Client {r.Data!.CreateClient.Code} created", Severity.Success);
+        _new = NewInput();
+        _adding = false;
+        await LoadAsync();
+    }
+}

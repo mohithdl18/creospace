@@ -1,0 +1,324 @@
+@page "/team"
+@page "/team/{MemberId:guid}"
+@using DayOfWeek = CreoSpace.UI.GraphQL.DayOfWeek
+@inject ICreoSpaceClient Client
+@inject AppState State
+@inject ISnackbar Snackbar
+@inject RealtimeClient Realtime
+@implements IDisposable
+
+<PageHeader Title="Team" />
+
+<div style="display:flex;gap:10px;flex-wrap:wrap;align-items:center;margin-bottom:14px">
+    <div class="cs-pill-group" role="tablist">
+        @foreach (var tab in Tabs) { <button class="cs-pill @(_tab == tab ? "active" : "")" role="tab" @onclick="() => _tab = tab">@tab</button> }
+    </div>
+    <div class="cs-topbar-spacer"></div>
+    @if (CanManage) { <button class="cs-btn dark" @onclick="StartInvite"><MudIcon Icon="@Icons.Material.Filled.PersonAdd" Size="Size.Small" />Invite teammate</button> }
+</div>
+
+@if (_error is not null) { <div class="cs-error">@_error <button class="cs-btn ghost sm" @onclick="LoadAsync">Retry</button></div> }
+else if (_team is null) { <div class="cs-skeleton" style="height:360px"></div> }
+else if (_tab == "Members")
+{
+    @if (_inviting)
+    {
+        <div class="cs-card" style="margin-bottom:14px">
+            <div class="cs-card-head"><h3>Invite a teammate</h3><span class="cs-card-sub">You'll get a link to share any way you like. Their email becomes their sign-in.</span></div>
+            <div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(200px,1fr));gap:12px">
+                <label class="cs-field">Name<input @bind="_invite.Name" @bind:event="oninput" /></label>
+                <label class="cs-field">Email<input type="email" @bind="_invite.Email" @bind:event="oninput" /></label>
+                <label class="cs-field">Account tier
+                    <select @bind="_invite.Tier">
+                        <option value="@AccountTier.Creative">Creative team (editor, DOP, designer…)</option>
+                        <option value="@AccountTier.Manager">Manager / production controller</option>
+                        <option value="@AccountTier.Owner">Owner / administrator</option>
+                    </select>
+                </label>
+                <label class="cs-field">Department
+                    <select @bind="_invite.DepartmentId"><option value="">—</option>@foreach (var d in _team.Departments) { <option value="@d.Id">@d.Name</option> }</select>
+                </label>
+            </div>
+            <div style="display:flex;gap:8px;justify-content:flex-end;align-items:center;margin-top:12px;flex-wrap:wrap">
+                <label style="display:flex;gap:8px;align-items:center;margin-right:auto;font-size:13px"><input type="checkbox" @bind="_invite.SendEmail" />Also email the invitation</label>
+                <button class="cs-btn ghost" @onclick="() => _inviting = false">Cancel</button>
+                <button class="cs-btn dark" disabled="@(_busy || string.IsNullOrWhiteSpace(_invite.Name) || !_invite.Email.Contains('@'))" @onclick="InviteAsync">@(_invite.SendEmail ? "Send invite" : "Create invite link")</button>
+            </div>
+        </div>
+    }
+
+    @if (_link is not null)
+    {
+        <div style="margin-bottom:14px"><InviteLinkCard Result="_link" Name="@_linkName" OnClose="() => _link = null" /></div>
+    }
+
+    @if (_pending.Count > 0)
+    {
+        <div class="cs-card" style="margin-bottom:14px">
+            <div class="cs-card-head"><h3>Pending invitations</h3></div>
+            <div class="cs-list">
+                @foreach (var i in _pending)
+                {
+                    <div class="cs-list-item">
+                        <span class="cs-li-badge"><MudIcon Icon="@Icons.Material.Outlined.MarkEmailUnread" Size="Size.Small" /></span>
+                        <div class="cs-li-body"><div class="cs-li-title">@i.DisplayName · @i.Email</div><div class="cs-li-sub">@Format.Enum(i.Tier) · expires @i.ExpiresAtUtc.ToLocalTime().ToString("dd MMM")</div></div>
+                        <button class="cs-btn ghost sm" @onclick="() => LinkAsync(i, false)" title="Get a new link to share; the previous link stops working">Copy link</button>
+                        <button class="cs-btn ghost sm" @onclick="() => LinkAsync(i, true)">Resend email</button>
+                        <button class="cs-btn ghost sm" @onclick="() => RevokeAsync(i.Id)">Revoke</button>
+                    </div>
+                }
+            </div>
+        </div>
+    }
+
+    <div class="cs-card" style="padding:8px 8px 0">
+        <table class="cs-table">
+            <thead><tr><th>Person</th><th>Department</th><th>Tier</th><th>Capacity</th><th>Status</th><th></th></tr></thead>
+            <tbody>
+                @foreach (var m in _team.Members?.Nodes ?? [])
+                {
+                    <tr style="@(m.IsActive ? "" : "opacity:.55")">
+                        <td>
+                            <div style="display:flex;gap:10px;align-items:center">
+                                <span class="cs-avatar sm">@Format.Initials(m.DisplayName)</span>
+                                @if (_online.Contains(m.Id)) { <span class="cs-online" title="Online now"></span> }
+                                <div><div class="cs-li-title">@m.DisplayName @(m.Id == State.Me?.Member.Id ? "(you)" : "")</div>
+                                    <div class="cs-li-sub">@(m.Designation ?? m.Specialisation ?? m.EmployeeCode)@(m.Email is { } e ? $" · {e}" : "")</div></div>
+                            </div>
+                        </td>
+                        <td>@(m.Department?.Name ?? "—")</td>
+                        <td>
+                            @if (CanManage && m.Id != State.Me?.Member.Id)
+                            {
+                                <select class="cs-inline-input" style="width:auto" value="@m.Tier" @onchange="e => SetTierAsync(m.Id, Enum.Parse<AccountTier>(e.Value!.ToString()!))">
+                                    @foreach (var t in Enum.GetValues<AccountTier>()) { <option value="@t">@Format.Enum(t)</option> }
+                                </select>
+                            }
+                            else { <span class="cs-chip @(m.Tier == AccountTier.Owner ? "dark" : m.Tier == AccountTier.Manager ? "lime" : "")">@Format.Enum(m.Tier)</span> }
+                        </td>
+                        <td>@m.DailyCapacityHours.ToString("0.#") h/day · @DaysLabel(m.WorkingDays)</td>
+                        <td><span class="cs-chip @(m.IsActive ? "ok" : "")">@(m.IsActive ? "Active" : "Deactivated")</span></td>
+                        <td style="white-space:nowrap;text-align:right">
+                            @if (CanManage || m.Id == State.Me?.Member.Id) { <button class="cs-btn ghost sm" @onclick="() => EditProfile(m)">Edit</button> }
+                            @if (CanManage && m.Id != State.Me?.Member.Id)
+                            {
+                                <button class="cs-btn ghost sm" @onclick="() => SetActiveAsync(m.Id, !m.IsActive)">@(m.IsActive ? "Deactivate" : "Reactivate")</button>
+                            }
+                        </td>
+                    </tr>
+                    @if (_profile?.Id == m.Id)
+                    {
+                        <tr><td colspan="6" style="background:#FAFAFA">
+                            <div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(170px,1fr));gap:10px;padding:6px 0">
+                                <label class="cs-field">Name<input @bind="_profile.Name" /></label>
+                                <label class="cs-field">Designation<input @bind="_profile.Designation" placeholder="e.g. Senior Editor" /></label>
+                                <label class="cs-field">Specialisation<input @bind="_profile.Specialisation" placeholder="e.g. Reels, colour grading" /></label>
+                                <label class="cs-field">Phone<input type="tel" @bind="_profile.Phone" /></label>
+                                @if (CanSchedule)
+                                {
+                                    <label class="cs-field">Department
+                                        <select @bind="_profile.DepartmentId"><option value="">—</option>@foreach (var d in _team.Departments) { <option value="@d.Id">@d.Name</option> }</select>
+                                    </label>
+                                    <label class="cs-field">Hours per day<input type="number" min="0" max="16" step="0.5" @bind="_profile.Capacity" /></label>
+                                    <label class="cs-field">Day starts<input type="time" @bind="_profile.Start" /></label>
+                                    <label class="cs-field">Day ends<input type="time" @bind="_profile.End" /></label>
+                                }
+                            </div>
+                            @if (CanSchedule)
+                            {
+                                <div style="display:flex;gap:6px;flex-wrap:wrap;margin:6px 0">
+                                    <span class="cs-card-sub" style="align-self:center">Working days:</span>
+                                    @foreach (var d in Week)
+                                    {
+                                        <button class="cs-chip @(_profile.Days.Contains(d) ? "dark" : "")" style="cursor:pointer;height:30px" @onclick="() => ToggleDay(d)">@d.ToString()[..3]</button>
+                                    }
+                                </div>
+                            }
+                            <div style="display:flex;gap:8px;justify-content:flex-end;margin:8px 0">
+                                <button class="cs-btn ghost sm" @onclick="() => _profile = null">Cancel</button>
+                                <button class="cs-btn dark sm" @onclick="SaveProfileAsync">Save</button>
+                            </div>
+                        </td></tr>
+                    }
+                }
+            </tbody>
+        </table>
+    </div>
+}
+else
+{
+    <div class="cs-card" style="margin-bottom:14px">
+        <div class="cs-card-head"><h3>Add leave or unavailability</h3><span class="cs-card-sub">Shoots can't be booked over it and it reduces capacity.</span></div>
+        <div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(170px,1fr));gap:12px">
+            @if (State.Can("ManageLeave"))
+            {
+                <label class="cs-field">Person
+                    <select @bind="_leave.MemberId">@foreach (var m in (_team.Members?.Nodes ?? []).Where(m => m.IsActive)) { <option value="@m.Id">@m.DisplayName</option> }</select>
+                </label>
+            }
+            <label class="cs-field">From<input type="date" @bind="_leave.From" /></label>
+            <label class="cs-field">To (inclusive)<input type="date" @bind="_leave.To" /></label>
+            <label class="cs-field">Type<select @bind="_leave.Type">@foreach (var t in Enum.GetValues<LeaveType>()) { <option value="@t">@Format.Enum(t)</option> }</select></label>
+            <label class="cs-field">Note<input @bind="_leave.Note" /></label>
+        </div>
+        <div style="display:flex;justify-content:flex-end;margin-top:12px"><button class="cs-btn dark" disabled="@(_leave.To < _leave.From)" @onclick="AddLeaveAsync">Add</button></div>
+    </div>
+    <div class="cs-card">
+        <div class="cs-card-head"><h3>Upcoming leave</h3><span class="cs-card-sub">Next 90 days</span></div>
+        @if (_leaves.Count == 0) { <div class="cs-empty">No leave booked.</div> }
+        <div class="cs-list">
+            @foreach (var l in _leaves.OrderBy(l => l.StartUtc))
+            {
+                <div class="cs-list-item">
+                    <span class="cs-avatar sm">@Format.Initials(l.Member?.DisplayName ?? "?")</span>
+                    <div class="cs-li-body"><div class="cs-li-title">@l.Member?.DisplayName · @Format.Enum(l.Type)</div>
+                        <div class="cs-li-sub">@l.StartUtc.ToLocalTime().ToString("ddd dd MMM") – @l.EndUtc.ToLocalTime().AddMinutes(-1).ToString("ddd dd MMM")@(l.Note is null ? "" : $" · {l.Note}")</div></div>
+                    @if (State.Can("ManageLeave") || l.MemberId == State.Me?.Member.Id) { <button class="cs-btn ghost sm" @onclick="() => DeleteLeaveAsync(l.Id)">Remove</button> }
+                </div>
+            }
+        </div>
+    </div>
+}
+
+@code {
+    [Parameter] public Guid? MemberId { get; set; }
+
+    private sealed class InviteForm { public string Name { get; set; } = ""; public string Email { get; set; } = ""; public AccountTier Tier { get; set; } = AccountTier.Creative; public Guid? DepartmentId { get; set; } public bool SendEmail { get; set; } = true; }
+    private sealed class ProfileForm
+    {
+        public Guid Id { get; init; }
+        public string Name { get; set; } = "";
+        public string? Designation { get; set; }
+        public string? Specialisation { get; set; }
+        public string? Phone { get; set; }
+        public Guid? DepartmentId { get; set; }
+        public decimal Capacity { get; set; }
+        public TimeOnly Start { get; set; }
+        public TimeOnly End { get; set; }
+        public HashSet<DayOfWeek> Days { get; set; } = [];
+    }
+    private sealed class LeaveForm { public Guid MemberId { get; set; } public DateTime From { get; set; } = DateTime.Today; public DateTime To { get; set; } = DateTime.Today; public LeaveType Type { get; set; } = LeaveType.Leave; public string? Note { get; set; } }
+
+    private static readonly string[] Tabs = ["Members", "Leave"];
+    private static readonly DayOfWeek[] Week = [DayOfWeek.Monday, DayOfWeek.Tuesday, DayOfWeek.Wednesday, DayOfWeek.Thursday, DayOfWeek.Friday, DayOfWeek.Saturday, DayOfWeek.Sunday];
+    private ITeamResult? _team;
+    private IReadOnlyList<IPendingInvitations_PendingInvitations> _pending = [];
+    private IReadOnlyList<ILeaveRange_Leave> _leaves = [];
+    private InviteForm _invite = new();
+    private IInviteLink? _link;
+    private string _linkName = "";
+    private ProfileForm? _profile;
+    private LeaveForm _leave = new();
+    private string _tab = "Members";
+    private string? _error;
+    private bool _inviting, _busy;
+
+    private bool CanManage => State.Can("ManageMembers");
+    private bool CanSchedule => State.Can("ManageMembers") || State.Can("ManageEditingSchedule");
+
+    private HashSet<Guid> _online = [];
+
+    private void OnPresence(Guid memberId, bool online) => InvokeAsync(() =>
+    {
+        if (online) _online.Add(memberId); else _online.Remove(memberId);
+        StateHasChanged();
+    });
+
+    public void Dispose() => Realtime.PresenceChanged -= OnPresence;
+
+    protected override async Task OnInitializedAsync()
+    {
+        Realtime.PresenceChanged += OnPresence;
+        _online = ((await Client.OnlineMembers.ExecuteAsync()).Data?.OnlineMembers ?? []).ToHashSet();
+        _leave.MemberId = State.Me?.Member.Id ?? Guid.Empty;
+        await LoadAsync();
+        if (MemberId is { } id && _team?.Members?.Nodes?.FirstOrDefault(m => m.Id == id) is { } m) EditProfile(m);
+    }
+
+    private async Task LoadAsync()
+    {
+        _error = null;
+        var r = await Client.Team.ExecuteAsync();
+        if (r.IsErrorResult()) { _error = r.Errors[0].Message; return; }
+        _team = r.Data;
+        if (CanManage) _pending = (await Client.PendingInvitations.ExecuteAsync()).Data?.PendingInvitations ?? [];
+        var now = DateTimeOffset.UtcNow.Date;
+        _leaves = (await Client.LeaveRange.ExecuteAsync(now, now.AddDays(90))).Data?.Leave ?? [];
+    }
+
+    private async Task<bool> Run(IOperationResult r, string ok)
+    {
+        _busy = false;
+        if (r.Errors.Count > 0) { Snackbar.Add(r.Errors[0].Message, Severity.Error); return false; }
+        Snackbar.Add(ok, Severity.Success);
+        await LoadAsync();
+        return true;
+    }
+
+    private void StartInvite()
+    {
+        _tab = "Members";
+        _inviting = true;
+    }
+
+    private async Task InviteAsync()
+    {
+        _busy = true;
+        var r = await Client.InviteMember.ExecuteAsync(new InviteRequestInput
+        {
+            Email = _invite.Email.Trim(), DisplayName = _invite.Name.Trim(), Tier = _invite.Tier, DepartmentId = _invite.DepartmentId, SendEmail = _invite.SendEmail,
+        });
+        if (await Run(r, _invite.SendEmail ? $"Invite emailed to {_invite.Email.Trim()}" : "Invite link ready"))
+        {
+            _link = r.Data!.InviteMember; _linkName = _invite.Name.Trim();
+            _invite = new(); _inviting = false;
+        }
+    }
+
+    private async Task LinkAsync(IPendingInvitations_PendingInvitations i, bool email)
+    {
+        _busy = true;
+        var r = await Client.RenewInviteLink.ExecuteAsync(i.Id, email);
+        if (await Run(r, email ? $"Invite re-sent to {i.Email} with a fresh link" : "New link ready. The old one no longer works."))
+        {
+            _link = r.Data!.RenewInviteLink; _linkName = i.DisplayName;
+        }
+    }
+
+    private async Task RevokeAsync(Guid id) => await Run(await Client.RevokeInvitation.ExecuteAsync(id), "Invitation revoked");
+    private async Task SetTierAsync(Guid id, AccountTier tier) => await Run(await Client.SetMemberTier.ExecuteAsync(id, tier), "Tier updated. It applies when they next refresh their session.");
+    private async Task SetActiveAsync(Guid id, bool active) => await Run(await Client.SetMemberActive.ExecuteAsync(id, active), active ? "Reactivated" : "Deactivated and signed out");
+
+    private void EditProfile(ITeam_Members_Nodes m) => _profile = new ProfileForm
+    {
+        Id = m.Id, Name = m.DisplayName, Designation = m.Designation, Specialisation = m.Specialisation, Phone = m.Phone, DepartmentId = m.DepartmentId,
+        Capacity = m.DailyCapacityHours, Start = m.WorkdayStart, End = m.WorkdayEnd, Days = m.WorkingDays.ToHashSet(),
+    };
+
+    private void ToggleDay(DayOfWeek d) { if (!_profile!.Days.Remove(d)) _profile.Days.Add(d); }
+
+    private async Task SaveProfileAsync()
+    {
+        var p = _profile!;
+        var input = new MemberProfileInput
+        {
+            DisplayName = p.Name, Designation = p.Designation, Specialisation = p.Specialisation, Phone = p.Phone,
+            DepartmentId = CanSchedule ? p.DepartmentId : null, DailyCapacityHours = CanSchedule ? p.Capacity : null,
+            WorkdayStart = CanSchedule ? p.Start : null, WorkdayEnd = CanSchedule ? p.End : null, WorkingDays = CanSchedule ? p.Days.ToList() : null,
+        };
+        if (await Run(await Client.UpdateMemberProfile.ExecuteAsync(p.Id, input), "Profile saved")) _profile = null;
+    }
+
+    private async Task AddLeaveAsync()
+    {
+        var start = new DateTimeOffset(_leave.From.Date, TimeZoneInfo.Local.GetUtcOffset(_leave.From.Date)).ToUniversalTime();
+        var end = new DateTimeOffset(_leave.To.Date.AddDays(1), TimeZoneInfo.Local.GetUtcOffset(_leave.To.Date.AddDays(1))).ToUniversalTime();
+        var who = State.Can("ManageLeave") ? _leave.MemberId : State.Me!.Member.Id;
+        if (await Run(await Client.AddLeave.ExecuteAsync(who, start, end, _leave.Type, _leave.Note), "Leave added")) _leave.Note = null;
+    }
+
+    private async Task DeleteLeaveAsync(Guid id) => await Run(await Client.DeleteLeave.ExecuteAsync(id), "Leave removed");
+
+    private static string DaysLabel(IReadOnlyList<DayOfWeek> days) =>
+        days.Count == 7 ? "7 days" : days.Count == 6 && !days.Contains(DayOfWeek.Sunday) ? "Mon–Sat" : days.Count == 5 && !days.Contains(DayOfWeek.Sunday) && !days.Contains(DayOfWeek.Saturday) ? "Mon–Fri" : $"{days.Count} days";
+}

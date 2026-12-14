@@ -1,0 +1,298 @@
+@page "/backlog"
+@inject ICreoSpaceClient Client
+@inject AppState State
+@inject ISnackbar Snackbar
+@inject NavigationManager Nav
+@inject IDialogService Dialogs
+
+<PageHeader Title="Backlog & Sprints" Crumb="@(_project is null ? "Backlog" : $"{_project.Key} · {_project.Name}")" />
+
+@if (_error is not null) { <div class="cs-error">@_error <button class="cs-btn ghost sm" @onclick="LoadAsync">Retry</button></div> }
+else if (_projects is null) { <div class="cs-skeleton" style="height:420px"></div> }
+else if (_projects.Count == 0) { <div class="cs-card"><div class="cs-empty">No projects yet.</div></div> }
+else
+{
+    <div style="display:flex;gap:10px;flex-wrap:wrap;align-items:center;margin-bottom:14px">
+        <label class="cs-field" style="flex-direction:row">
+            <select @bind="ProjectId" @bind:after="OnProjectChangedAsync" aria-label="Project" style="height:40px;border-radius:999px;background:#fff">
+                @foreach (var p in _projects) { <option value="@p.Id">@p.Key · @p.Name</option> }
+            </select>
+        </label>
+        <span class="cs-card-sub">@(_project?.UsesSprints == true ? "Drag tasks between the backlog and sprints, or reorder the backlog." : "Drag to set priority order. Sprints are off for this project.")</span>
+        <div class="cs-topbar-spacer"></div>
+        @if (CanPlan && _project?.UsesSprints == true) { <button class="cs-btn dark" @onclick="NewSprint"><MudIcon Icon="@Icons.Material.Filled.Add" Size="Size.Small" />New sprint</button> }
+        @if (State.Can("CreateTasks")) { <button class="cs-btn ghost" @onclick="NewTaskAsync">Add task</button> }
+    </div>
+
+    @if (_sprintForm is not null)
+    {
+        <div class="cs-card" style="margin-bottom:14px">
+            <div class="cs-card-head"><h3>New sprint</h3></div>
+            <div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(180px,1fr));gap:12px">
+                <label class="cs-field">Name<input @bind="_sprintForm.Name" @bind:event="oninput" /></label>
+                <label class="cs-field">Start<input type="date" @bind="_sprintForm.Start" /></label>
+                <label class="cs-field">End<input type="date" @bind="_sprintForm.End" /></label>
+                <label class="cs-field">Capacity (points)<input type="number" min="0" @bind="_sprintForm.Capacity" /></label>
+            </div>
+            <label class="cs-field" style="margin-top:12px">Sprint goal<input @bind="_sprintForm.Goal" placeholder="What does this sprint deliver?" /></label>
+            <div style="display:flex;gap:8px;justify-content:flex-end;margin-top:12px">
+                <button class="cs-btn ghost" @onclick="() => _sprintForm = null">Cancel</button>
+                <button class="cs-btn dark" disabled="@string.IsNullOrWhiteSpace(_sprintForm.Name)" @onclick="CreateSprintAsync">Create sprint</button>
+            </div>
+        </div>
+    }
+
+    @if (Active is { } active && _report is { } rep)
+    {
+        <section class="cs-hero" style="margin-bottom:14px;min-height:0">
+            <div class="cs-hero-copy">
+                <span class="cs-chip lime" style="align-self:flex-start">Active sprint</span>
+                <h2>@active.Name</h2>
+                <p>@active.StartDate.ToString("dd MMM") – @active.EndDate.ToString("dd MMM") · @DaysLeft(active) @(active.Goal is { } g ? $"· {g}" : "")</p>
+                <div class="cs-stat-row" style="margin-top:8px">
+                    <div class="cs-stat" style="border-color:#262626"><div class="v">@rep.CompletedPoints/@rep.TotalPoints</div><div class="l" style="color:#A3A3A3">points done</div></div>
+                    <div class="cs-stat" style="border-color:#262626"><div class="v">@rep.DoneTasks/@rep.TotalTasks</div><div class="l" style="color:#A3A3A3">tasks done</div></div>
+                </div>
+                @if (rep.UnestimatedTasks > 0) { <p style="color:#FCD34D">@rep.UnestimatedTasks task(s) have no points, so the burndown understates the work.</p> }
+                @if (CanPlan)
+                {
+                    <div style="display:flex;gap:6px;flex-wrap:wrap;margin-top:8px">
+                        <select class="cs-inline-input" style="flex:0 1 200px;background:#161616;color:#fff;border-color:#333" @bind="_carryTo">
+                            <option value="">Unfinished → backlog</option>
+                            @foreach (var s in Planned) { <option value="@s.Id">Unfinished → @s.Name</option> }
+                        </select>
+                        <button class="cs-btn lime sm" @onclick="() => CompleteAsync(active.Id)">Complete sprint</button>
+                    </div>
+                }
+            </div>
+            <div style="flex:1;z-index:1;min-width:0">
+                <Burndown Points="rep.Burndown" />
+            </div>
+        </section>
+    }
+
+    <MudDropContainer T="Row" @ref="_container" Items="_rows" ItemsSelector="@((r, zone) => r.Zone == zone)" ItemDropped="OnDroppedAsync"
+                      CanDrop="@((r, zone) => CanPlan && (zone == "backlog" || _project!.UsesSprints))" Class="cs-plan">
+        <ChildContent>
+            @if (Active is { } a)
+            {
+                <section class="cs-card" style="margin-bottom:12px;padding:14px 16px;border-color:#111">
+                    <div class="cs-card-head" style="margin-bottom:8px"><h3>@a.Name <span class="cs-card-sub">in progress · @Points(a.Id) pts</span></h3><span class="cs-chip lime">Active</span></div>
+                    <MudDropZone T="Row" Identifier="@a.Id.ToString()" Class="cs-plan-zone" AllowReorder="false" />
+                </section>
+            }
+            @foreach (var s in Planned)
+            {
+                <section class="cs-card" style="margin-bottom:12px;padding:14px 16px">
+                    <div class="cs-card-head" style="margin-bottom:8px">
+                        <h3>@s.Name <span class="cs-card-sub">@s.StartDate.ToString("dd MMM") – @s.EndDate.ToString("dd MMM") · @Points(s.Id)@(s.CapacityPoints is { } c ? $"/{c}" : "") pts</span></h3>
+                        @if (CanPlan)
+                        {
+                            <button class="cs-btn dark sm" disabled="@(Active is not null)" title="@(Active is not null ? "Complete the active sprint first" : "")" @onclick="() => StartAsync(s.Id)">Start sprint</button>
+                            <button class="cs-btn ghost sm" @onclick="() => DeleteSprintAsync(s.Id)">Delete</button>
+                        }
+                    </div>
+                    @if (s.CapacityPoints is { } cap && Points(s.Id) > cap) { <div class="cs-chip warn" style="margin-bottom:8px">Over capacity by @(Points(s.Id) - cap) pts</div> }
+                    <MudDropZone T="Row" Identifier="@s.Id.ToString()" Class="cs-plan-zone" AllowReorder="false" />
+                </section>
+            }
+            <section class="cs-card" style="padding:14px 16px">
+                <div class="cs-card-head" style="margin-bottom:8px"><h3>Backlog <span class="cs-card-sub">@_rows.Count(r => r.Zone == "backlog") tasks · @_rows.Where(r => r.Zone == "backlog").Sum(r => r.Points ?? 0) pts</span></h3></div>
+                <MudDropZone T="Row" Identifier="backlog" Class="cs-plan-zone" AllowReorder="true" />
+            </section>
+        </ChildContent>
+        <ItemRenderer>
+            <div class="cs-plan-row" @onclick="() => _open = context.Key">
+                <span class="cs-prio @context.Priority"></span>
+                <span class="cs-task-key" style="flex:0 0 64px">@context.Key</span>
+                <span class="cs-li-title" style="flex:1;font-weight:400">@context.Title</span>
+                <span class="cs-chip cs-hide-mobile">@context.Stage</span>
+                @if (context.Assignee is { } an) { <span class="cs-avatar xs" title="@an">@Format.Initials(an)</span> }
+                <span class="cs-chip @(context.Points is null ? "" : "dark")" title="Story points" style="min-width:34px;justify-content:center">@(context.Points?.ToString() ?? "–")</span>
+            </div>
+        </ItemRenderer>
+    </MudDropContainer>
+
+    @if (_velocity.Count > 0)
+    {
+        <section class="cs-card" style="margin-top:14px">
+            <div class="cs-card-head"><h3>Velocity</h3><div class="cs-legend"><span><i style="background:#E2E2E2"></i>Committed</span><span><i style="background:#D4FF00"></i>Completed</span></div></div>
+            @{ var max = Math.Max(1, _velocity.Max(v => Math.Max(v.CommittedPoints, v.CompletedPoints))); }
+            <div class="cs-chart" style="height:160px">
+                @foreach (var v in _velocity)
+                {
+                    <div class="cs-chart-col" title="@v.Name: @v.CompletedPoints of @v.CommittedPoints points">
+                        <div style="display:flex;gap:4px;align-items:flex-end;height:100%">
+                            <div class="seg c" style="flex:1;height:@Pct(v.CommittedPoints, max)"></div>
+                            <div class="seg a" style="flex:1;height:@Pct(v.CompletedPoints, max)"></div>
+                        </div>
+                        <div class="x">@v.Name</div>
+                    </div>
+                }
+            </div>
+            <div class="cs-card-sub">Average: @(_velocity.Average(v => v.CompletedPoints).ToString("0.#")) points per sprint</div>
+        </section>
+    }
+}
+
+<TaskDrawer TaskKey="@_open" Open="_open is not null" OnClose="() => _open = null" OnChanged="LoadProjectAsync" />
+
+@code {
+    [SupplyParameterFromQuery(Name = "project")] public string? ProjectKey { get; set; }
+
+    private sealed class Row
+    {
+        public Guid Id { get; init; }
+        public string Key { get; init; } = "";
+        public string Title { get; init; } = "";
+        public Priority Priority { get; init; }
+        public int? Points { get; init; }
+        public string Stage { get; init; } = "";
+        public string? Assignee { get; init; }
+        public string Zone { get; set; } = "backlog";
+    }
+
+    private sealed class SprintForm
+    {
+        public string Name { get; set; } = "";
+        public string? Goal { get; set; }
+        public DateTime? Start { get; set; }
+        public DateTime? End { get; set; }
+        public int? Capacity { get; set; }
+    }
+
+    private MudDropContainer<Row>? _container;
+    private IReadOnlyList<IBoardProjects_Projects_Nodes>? _projects;
+    private IBoardProjects_Projects_Nodes? _project;
+    private IReadOnlyList<IProjectPlanning_Sprints> _sprints = [];
+    private ISprintReport_SprintReport? _report;
+    private IReadOnlyList<IVelocity_Velocity> _velocity = [];
+    private List<Row> _rows = [];
+    private SprintForm? _sprintForm;
+    private string? _error, _carryTo, _open;
+    private Guid ProjectId { get; set; }
+
+    private bool CanPlan => State.Can("ManageSprints");
+    private IProjectPlanning_Sprints? Active => _sprints.FirstOrDefault(s => s.State == SprintState.Active);
+    private IEnumerable<IProjectPlanning_Sprints> Planned => _sprints.Where(s => s.State == SprintState.Planned).OrderBy(s => s.StartDate);
+    private int Points(Guid sprintId) => _rows.Where(r => r.Zone == sprintId.ToString()).Sum(r => r.Points ?? 0);
+
+    protected override Task OnInitializedAsync() => LoadAsync();
+
+    private async Task LoadAsync()
+    {
+        _error = null;
+        var r = await Client.BoardProjects.ExecuteAsync();
+        if (r.IsErrorResult()) { _error = r.Errors[0].Message; return; }
+        _projects = r.Data!.Projects?.Nodes ?? [];
+        if (_projects.Count == 0) return;
+        _project = _projects.FirstOrDefault(p => p.Key.Equals(ProjectKey, StringComparison.OrdinalIgnoreCase)) ?? _projects[0];
+        ProjectId = _project.Id;
+        await LoadProjectAsync();
+    }
+
+    private async Task OnProjectChangedAsync()
+    {
+        _project = _projects!.First(p => p.Id == ProjectId);
+        Nav.NavigateTo($"/backlog?project={_project.Key}", replace: true);
+        await LoadProjectAsync();
+    }
+
+    private async Task LoadProjectAsync()
+    {
+        if (_project is null) return;
+        var planning = await Client.ProjectPlanning.ExecuteAsync(_project.Id);
+        _sprints = planning.Data?.Sprints ?? [];
+        var usesSprints = _project.UsesSprints;
+
+        var tasks = await Client.BacklogTasks.ExecuteAsync(_project.Id);
+        if (tasks.IsErrorResult()) { _error = tasks.Errors[0].Message; return; }
+        var open = _sprints.Where(s => s.State != SprintState.Completed).Select(s => s.Id).ToHashSet();
+        _rows = (tasks.Data!.Tasks?.Nodes ?? []).Select(t => new Row
+        {
+            Id = t.Id, Key = t.Key, Title = t.Title, Priority = t.Priority, Points = t.StoryPoints, Stage = t.Stage?.Name ?? "",
+            Assignee = t.Assignee?.DisplayName, Zone = t.SprintId is { } sid && open.Contains(sid) ? sid.ToString() : "backlog",
+        }).ToList();
+
+        _report = null;
+        if (Active is { } a)
+        {
+            var rep = await Client.SprintReport.ExecuteAsync(a.Id);
+            _report = rep.Data?.SprintReport;
+        }
+        _velocity = usesSprints ? (await Client.Velocity.ExecuteAsync(_project.Id)).Data?.Velocity ?? [] : [];
+        _container?.Refresh();
+    }
+
+    private async Task OnDroppedAsync(MudItemDropInfo<Row> drop)
+    {
+        if (drop.Item is not { } row) return;
+        var zone = drop.DropzoneIdentifier;
+        if (zone != row.Zone)
+        {
+            var old = row.Zone;
+            row.Zone = zone;
+            var r = await Client.MoveTasksToSprint.ExecuteAsync([row.Id], zone == "backlog" ? null : Guid.Parse(zone));
+            if (r.IsErrorResult()) { row.Zone = old; Snackbar.Add(r.Errors[0].Message, Severity.Error); }
+        }
+        else if (zone == "backlog")
+        {
+            var others = _rows.Where(x => x.Zone == "backlog" && x.Id != row.Id).ToList();
+            var i = Math.Clamp(drop.IndexInZone, 0, others.Count);
+            var r = await Client.ReorderBacklog.ExecuteAsync(row.Id, i > 0 ? others[i - 1].Id : null, i < others.Count ? others[i].Id : null);
+            if (r.IsErrorResult()) Snackbar.Add(r.Errors[0].Message, Severity.Error);
+            await LoadProjectAsync();
+            return;
+        }
+        _container?.Refresh();
+        if (Active is { } a && (zone == a.Id.ToString() || row.Zone == a.Id.ToString()))
+            _report = (await Client.SprintReport.ExecuteAsync(a.Id)).Data?.SprintReport;
+    }
+
+    private void NewSprint()
+    {
+        var last = _sprints.OrderByDescending(s => s.EndDate).FirstOrDefault();
+        var start = last is null ? DateTime.Today : last.EndDate.AddDays(1).ToDateTime(TimeOnly.MinValue);
+        _sprintForm = new SprintForm { Name = $"Sprint {_sprints.Count + 1}", Start = start, End = start.AddDays(13) };
+    }
+
+    private async Task CreateSprintAsync()
+    {
+        var f = _sprintForm!;
+        var r = await Client.CreateSprint.ExecuteAsync(new SprintInput
+        {
+            ProjectId = _project!.Id, Name = f.Name.Trim(), Goal = f.Goal, CapacityPoints = f.Capacity,
+            StartDate = DateOnly.FromDateTime(f.Start ?? DateTime.Today), EndDate = DateOnly.FromDateTime(f.End ?? DateTime.Today.AddDays(13)),
+        });
+        if (r.IsErrorResult()) { Snackbar.Add(r.Errors[0].Message, Severity.Error); return; }
+        _sprintForm = null;
+        await LoadProjectAsync();
+    }
+
+    private async Task StartAsync(Guid id) => await Run(await Client.StartSprint.ExecuteAsync(id), "Sprint started");
+    private async Task DeleteSprintAsync(Guid id) => await Run(await Client.DeleteSprint.ExecuteAsync(id), "Sprint deleted; its tasks are back in the backlog");
+    private async Task CompleteAsync(Guid id) => await Run(await Client.CompleteSprint.ExecuteAsync(id, Guid.TryParse(_carryTo, out var to) ? to : null), "Sprint completed");
+
+    private async Task Run(IOperationResult r, string ok)
+    {
+        if (r.Errors.Count > 0) { Snackbar.Add(r.Errors[0].Message, Severity.Error); return; }
+        Snackbar.Add(ok, Severity.Success);
+        _carryTo = null;
+        await LoadProjectAsync();
+    }
+
+    private async Task NewTaskAsync()
+    {
+        var dialog = await Dialogs.ShowAsync<CreateTaskDialog>("New task", new DialogParameters<CreateTaskDialog> { { x => x.ProjectId, _project?.Id } });
+        if (await dialog.Result is { Canceled: false }) await LoadProjectAsync();
+    }
+
+    private static string DaysLeft(IProjectPlanning_Sprints s)
+    {
+        var d = s.EndDate.DayNumber - DateOnly.FromDateTime(DateTime.Today).DayNumber;
+        return d < 0 ? $"{-d} day(s) over" : d == 0 ? "ends today" : $"{d} day(s) left";
+    }
+
+    private static string Pct(int v, int max) => (v * 90.0 / max).ToString("0.#", CultureInfo.InvariantCulture) + "%";
+
+}

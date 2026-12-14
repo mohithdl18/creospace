@@ -1,0 +1,14 @@
+{
+  "solution": {
+    "path": "CreoSpace.slnx",
+    "projects": [
+      "src/CreoSpace.Domain/CreoSpace.Domain.csproj",
+      "src/CreoSpace.Data/CreoSpace.Data.csproj",
+      "src/CreoSpace.Application/CreoSpace.Application.csproj",
+      "src/CreoSpace.Api/CreoSpace.Api.csproj",
+      "src/CreoSpace.UI/CreoSpace.UI.csproj",
+      "src/CreoSpace.DevHost/CreoSpace.DevHost.csproj",
+      "tests/CreoSpace.Tests/CreoSpace.Tests.csproj"
+    ]
+  }
+}

@@ -1,0 +1,207 @@
+@page "/account"
+@using QRCoder
+@inject AuthSession Session
+@inject AppState State
+@inject ISnackbar Snackbar
+@inject IJSRuntime JS
+@inject AppUpdateState Updates
+
+<PageHeader Title="Account & security" Crumb="@(State.Me?.Member.Email ?? "")" />
+
+<div class="cs-bento">
+    <section class="cs-card span-7">
+        <div class="cs-card-head">
+            <h3>Two-step sign-in</h3>
+            @if (_status is not null) { <span class="cs-chip @(_status.Enabled ? "ok" : "")">@(_status.Enabled ? "On" : "Off")</span> }
+        </div>
+
+        @if (_codes is not null)
+        {
+            <div class="cs-card" style="background:var(--cs-lime-soft);padding:14px;margin-bottom:12px" role="status">
+                <b>Save your recovery codes now.</b> Each one signs you in once if you lose your phone. They won't be shown again.
+            </div>
+            <div style="display:grid;grid-template-columns:repeat(2,1fr);gap:6px;font-family:ui-monospace,monospace;font-size:14px;margin-bottom:12px">
+                @foreach (var c in _codes) { <div style="padding:8px 10px;border:1px solid var(--cs-border);border-radius:10px">@c</div> }
+            </div>
+            <div style="display:flex;gap:8px">
+                <button class="cs-btn dark sm" @onclick="CopyCodesAsync"><MudIcon Icon="@Icons.Material.Outlined.ContentCopy" Size="Size.Small" />Copy all</button>
+                <button class="cs-btn ghost sm" @onclick="() => _codes = null">I've saved them</button>
+            </div>
+        }
+        else if (_status is null) { <div class="cs-skeleton" style="height:120px"></div> }
+        else if (!_status.Enabled && _setup is null)
+        {
+            <p class="cs-card-sub" style="margin-top:0">After your password, you'll also enter a 6-digit code from an authenticator app on your phone (Google Authenticator, Microsoft Authenticator, 1Password and similar). Recommended for owners and managers.</p>
+            <button class="cs-btn dark" disabled="@_busy" @onclick="BeginAsync">Set up two-step sign-in</button>
+        }
+        else if (!_status.Enabled && _setup is not null)
+        {
+            <div style="display:flex;gap:18px;flex-wrap:wrap;align-items:flex-start">
+                <div style="width:180px;height:180px;flex:0 0 180px;border:1px solid var(--cs-border);border-radius:16px;padding:8px;background:#fff" aria-label="QR code to scan">@((MarkupString)_qrSvg!)</div>
+                <div style="flex:1 1 240px;display:flex;flex-direction:column;gap:10px">
+                    <div class="cs-card-sub">1. Scan the code with your authenticator app, or on this phone <a href="@_setup.OtpAuthUri">open it in the app</a>. You can also type this key:</div>
+                    <code style="font-size:13px;word-break:break-all;background:var(--cs-bg);padding:8px 10px;border-radius:10px">@Group(_setup.SharedKey)</code>
+                    <div class="cs-card-sub">2. Enter the 6-digit code it shows.</div>
+                    <div style="display:flex;gap:8px">
+                        <input class="cs-inline-input" @bind="_code" @bind:event="oninput" inputmode="numeric" autocomplete="one-time-code" maxlength="7" placeholder="123456" aria-label="Code" style="max-width:160px" />
+                        <button class="cs-btn dark sm" disabled="@(_busy || _code.Trim().Length < 6)" @onclick="EnableAsync">Turn on</button>
+                        <button class="cs-btn ghost sm" @onclick="() => _setup = null">Cancel</button>
+                    </div>
+                </div>
+            </div>
+        }
+        else
+        {
+            <p class="cs-card-sub" style="margin-top:0">On. You have <b>@_status.RecoveryCodesLeft</b> recovery codes left.</p>
+            <div style="display:flex;gap:8px;flex-wrap:wrap;align-items:center">
+                <input type="password" class="cs-inline-input" @bind="_mfaPassword" @bind:event="oninput" placeholder="Your password" autocomplete="current-password" aria-label="Password" style="max-width:220px" />
+                <button class="cs-btn ghost sm" disabled="@(_busy || string.IsNullOrEmpty(_mfaPassword))" @onclick="NewCodesAsync">New recovery codes</button>
+                <button class="cs-btn ghost sm" style="color:var(--cs-danger)" disabled="@(_busy || string.IsNullOrEmpty(_mfaPassword))" @onclick="DisableAsync">Turn off</button>
+            </div>
+        }
+    </section>
+
+    <section class="cs-card span-5">
+        <div class="cs-card-head"><h3>Email</h3>@if (State.Me is { } me) { <span class="cs-chip @(me.EmailConfirmed ? "ok" : "warn")">@(me.EmailConfirmed ? "Confirmed" : "Not confirmed")</span> }</div>
+        <p style="margin:0 0 10px">@State.Me?.Member.Email</p>
+        @if (State.Me is { EmailConfirmed: false })
+        {
+            <p class="cs-card-sub">Confirming lets you reset your password by email.</p>
+            <button class="cs-btn ghost sm" disabled="@_busy" @onclick="ResendAsync">Send confirmation email</button>
+        }
+    </section>
+
+    <section class="cs-card span-5" style="order:10">
+        <div class="cs-card-head"><h3>App</h3><span class="cs-chip">v@(Updates.CurrentVersion)</span></div>
+        @if (!Updates.IsSupported)
+        {
+            <p class="cs-card-sub" style="margin:0">This copy of the app can't update itself (it's the preview, or wasn't installed from the installer). Install from <b>/download</b> on the server to get automatic updates.</p>
+        }
+        else if (Updates.Available is { } u)
+        {
+            <p style="margin:0 0 10px">Version <b>@u.Version</b> is ready.</p>
+            <button class="cs-btn dark sm" disabled="@(Updates.Progress is not null)" @onclick="Updates.InstallAsync">@(Updates.Progress is { } p ? $"Updating… {p}%" : "Update now")</button>
+        }
+        else
+        {
+            <p class="cs-card-sub" style="margin:0 0 10px">You're on the latest version@(Updates.LastChecked is { } t ? $" (checked {t:HH:mm})" : "").</p>
+            <button class="cs-btn ghost sm" disabled="@_checking" @onclick="CheckUpdatesAsync">@(_checking ? "Checking…" : "Check for updates")</button>
+        }
+        @if (Updates.Error is { } err) { <p class="cs-error" style="margin-top:10px">@err</p> }
+    </section>
+
+    <section class="cs-card span-7">
+        <div class="cs-card-head"><h3>Change password</h3></div>
+        <form @onsubmit="ChangePasswordAsync" @onsubmit:preventDefault style="display:grid;grid-template-columns:repeat(auto-fit,minmax(200px,1fr));gap:12px;align-items:end">
+            <input type="email" value="@State.Me?.Member.Email" autocomplete="username" hidden />
+            <label class="cs-field">Current password<input type="password" @bind="_current" autocomplete="current-password" required /></label>
+            <label class="cs-field">New password<input type="password" @bind="_next" autocomplete="new-password" minlength="10" required /></label>
+            <button class="cs-btn dark" type="submit" disabled="@_busy" style="height:46px">Change password</button>
+        </form>
+        <p class="cs-card-sub">At least 10 characters with an uppercase letter and a number. Your other devices will be signed out.</p>
+    </section>
+</div>
+
+@implements IDisposable
+
+@code {
+    protected override void OnInitialized() => Updates.Changed += OnUpdates;
+    private void OnUpdates() => _ = InvokeAsync(StateHasChanged);
+    public void Dispose() => Updates.Changed -= OnUpdates;
+
+    private AuthSession.MfaStatusDto? _status;
+    private AuthSession.MfaSetupDto? _setup;
+    private List<string>? _codes;
+    private string? _qrSvg, _mfaPassword, _current, _next;
+    private string _code = "";
+    private bool _busy, _checking;
+
+    private async Task CheckUpdatesAsync()
+    {
+        _checking = true;
+        await Updates.CheckAsync();
+        _checking = false;
+    }
+
+    protected override async Task OnInitializedAsync() => await LoadAsync();
+
+    private async Task LoadAsync()
+    {
+        var (s, e) = await Session.MfaStatusAsync();
+        if (e is not null) Snackbar.Add(e, Severity.Error);
+        _status = s;
+    }
+
+    private static string Group(string key) => string.Join(" ", Enumerable.Range(0, (key.Length + 3) / 4).Select(i => key.Substring(i * 4, Math.Min(4, key.Length - i * 4))));
+
+    private async Task BeginAsync()
+    {
+        _busy = true;
+        var (s, e) = await Session.BeginMfaSetupAsync();
+        _busy = false;
+        if (e is not null) { Snackbar.Add(e, Severity.Error); return; }
+        _setup = s;
+        using var data = new QRCodeGenerator().CreateQrCode(s!.OtpAuthUri, QRCodeGenerator.ECCLevel.M);
+        _qrSvg = new SvgQRCode(data).GetGraphic(new System.Drawing.Size(164, 164), "#111111", "#FFFFFF", drawQuietZones: false, sizingMode: SvgQRCode.SizingMode.ViewBoxAttribute);
+        _code = "";
+    }
+
+    private async Task EnableAsync()
+    {
+        _busy = true;
+        var (codes, e) = await Session.EnableMfaAsync(_code.Replace(" ", ""));
+        _busy = false;
+        if (e is not null) { Snackbar.Add(e, Severity.Error); return; }
+        _codes = codes; _setup = null;
+        Snackbar.Add("Two-step sign-in is on", Severity.Success);
+        await LoadAsync();
+        await State.LoadAsync();
+    }
+
+    private async Task NewCodesAsync()
+    {
+        _busy = true;
+        var (codes, e) = await Session.NewRecoveryCodesAsync(_mfaPassword!);
+        _busy = false;
+        if (e is not null) { Snackbar.Add(e, Severity.Error); return; }
+        _codes = codes; _mfaPassword = null;
+        await LoadAsync();
+    }
+
+    private async Task DisableAsync()
+    {
+        _busy = true;
+        var e = await Session.DisableMfaAsync(_mfaPassword!);
+        _busy = false;
+        if (e is not null) { Snackbar.Add(e, Severity.Error); return; }
+        _mfaPassword = null;
+        Snackbar.Add("Two-step sign-in is off", Severity.Info);
+        await LoadAsync();
+        await State.LoadAsync();
+    }
+
+    private async Task CopyCodesAsync()
+    {
+        bool ok;
+        try { ok = await JS.InvokeAsync<bool>("creoClipboard.copy", string.Join(Environment.NewLine, _codes!)); } catch (JSException) { ok = false; }
+        Snackbar.Add(ok ? "Recovery codes copied" : "Couldn't reach the clipboard. Write them down instead.", ok ? Severity.Success : Severity.Warning);
+    }
+
+    private async Task ResendAsync()
+    {
+        _busy = true;
+        var e = await Session.ResendConfirmationAsync();
+        _busy = false;
+        Snackbar.Add(e ?? $"Confirmation email sent to {State.Me?.Member.Email}", e is null ? Severity.Success : Severity.Error);
+    }
+
+    private async Task ChangePasswordAsync()
+    {
+        _busy = true;
+        var e = await Session.ChangePasswordAsync(_current ?? "", _next ?? "");
+        _busy = false;
+        if (e is not null) { Snackbar.Add(e, Severity.Error); return; }
+        _current = _next = null;
+        Snackbar.Add("Password changed. Other devices were signed out.", Severity.Success);
+    }
+}

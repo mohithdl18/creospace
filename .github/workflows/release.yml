@@ -1,0 +1,149 @@
+# Builds the Windows installer and the Android app on every push to main (or when run by hand), then publishes them
+# as a GitHub Release. Your server checks for new releases every 10 minutes and offers them to the apps as an update.
+#
+# One-time setup (docs/LAUNCH-RUNBOOK.md, steps 9 and 12):
+#   Secrets:   ANDROID_KEYSTORE_BASE64, ANDROID_KEYSTORE_PASSWORD, ANDROID_KEY_ALIAS, ANDROID_KEY_PASSWORD
+#   Variable:  CREO_API_URL = your server's public address, e.g. https://app.creospace.dpdns.org (required)
+name: Release apps
+
+on:
+  push:
+    branches: [main]
+    paths: ["src/**", "Directory.Packages.props", "global.json", ".github/workflows/release.yml"]
+  workflow_dispatch:
+
+concurrency:
+  group: release
+  cancel-in-progress: false
+
+permissions:
+  contents: write
+
+env:
+  VERSION: 1.0.${{ github.run_number }}
+  VERSION_CODE: ${{ github.run_number }}
+  API_URL: ${{ vars.CREO_API_URL }}
+  VELOPACK_VERSION: 1.2.161
+
+jobs:
+  notes:
+    runs-on: ubuntu-latest
+    outputs:
+      text: ${{ steps.n.outputs.text }}
+    steps:
+      - uses: actions/checkout@v4
+      - name: Server address is set
+        run: |
+          if [ -z "$API_URL" ]; then echo "::error::Set the repository variable CREO_API_URL to your server's https address (docs/LAUNCH-RUNBOOK.md step 9)."; exit 1; fi
+          case "$API_URL" in https://*) ;; *) echo "::error::CREO_API_URL must start with https://"; exit 1;; esac
+      - id: n
+        name: Release notes from the latest commit message (first line)
+        run: echo "text=$(git log -1 --pretty=%s | tr -d '\r' | cut -c1-200)" >> "$GITHUB_OUTPUT"
+
+  windows:
+    needs: notes
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-dotnet@v4
+        with:
+          global-json-file: global.json
+      - run: dotnet workload install maui-windows
+      - name: Publish (self-contained, no install of .NET needed on the PC)
+        run: >
+          dotnet publish src/CreoSpace.App -f net10.0-windows10.0.19041.0 -c Release
+          -p:WindowsPackageType=None -p:RuntimeIdentifierOverride=win-x64 -p:SelfContained=true -p:WindowsAppSDKSelfContained=true
+          -p:ApplicationDisplayVersion=${{ env.VERSION }} -p:ApplicationVersion=${{ env.VERSION_CODE }} -p:CreoApiUrl=${{ env.API_URL }}
+          -o publish
+      - name: Package installer + update feed (Velopack)
+        shell: pwsh
+        env:
+          NOTES: ${{ needs.notes.outputs.text }}
+        run: |
+          dotnet tool install -g vpk --version $env:VELOPACK_VERSION
+          Set-Content notes.md $(if ($env:NOTES) { $env:NOTES } else { 'Update' })
+          vpk pack --packId CreoSpace --packVersion $env:VERSION --packDir publish --mainExe CreoSpace.App.exe `
+            --packTitle "CREO SPACE" --packAuthors "Creo Creators" --releaseNotes notes.md --outputDir releases
+          Get-ChildItem releases
+      - uses: actions/upload-artifact@v4
+        with:
+          name: windows
+          path: |
+            releases/releases.win.json
+            releases/*-full.nupkg
+            releases/*Setup.exe
+            releases/*-Portable.zip
+          if-no-files-found: error
+
+  android:
+    needs: notes
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-dotnet@v4
+        with:
+          global-json-file: global.json
+      - uses: actions/setup-java@v4
+        with: { distribution: microsoft, java-version: "17" }
+      - name: Signing key (the same key every release, or phones refuse the update)
+        id: key
+        env:
+          KEYSTORE: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
+        run: |
+          if [ -z "$KEYSTORE" ]; then
+            echo "::warning::No Android signing key yet, so this release is Windows-only. Add the ANDROID_* secrets (docs/LAUNCH-RUNBOOK.md, step 12)."
+            echo "ok=false" >> "$GITHUB_OUTPUT"; exit 0
+          fi
+          echo "$KEYSTORE" | base64 -d > "$RUNNER_TEMP/creospace.keystore"
+          echo "ok=true" >> "$GITHUB_OUTPUT"
+      - if: steps.key.outputs.ok == 'true'
+        run: dotnet workload install maui-android
+      - name: Build signed APK
+        if: steps.key.outputs.ok == 'true'
+        env:
+          STORE_PASS: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
+          KEY_PASS: ${{ secrets.ANDROID_KEY_PASSWORD }}
+        run: >
+          dotnet publish src/CreoSpace.App -f net10.0-android -c Release -p:AndroidPackageFormats=apk
+          -p:AndroidKeyStore=true -p:AndroidSigningKeyStore="$RUNNER_TEMP/creospace.keystore"
+          -p:AndroidSigningKeyAlias=${{ secrets.ANDROID_KEY_ALIAS }}
+          -p:AndroidSigningStorePass=env:STORE_PASS -p:AndroidSigningKeyPass=env:KEY_PASS
+          -p:ApplicationDisplayVersion=${{ env.VERSION }} -p:ApplicationVersion=${{ env.VERSION_CODE }} -p:CreoApiUrl=${{ env.API_URL }}
+          -o out
+      - name: Name it and describe it for the in-app updater
+        if: steps.key.outputs.ok == 'true'
+        env:
+          NOTES: ${{ needs.notes.outputs.text }}
+        run: |
+          mkdir release
+          apk=$(ls out/*-Signed.apk | head -1)
+          cp "$apk" "release/CreoSpace-$VERSION.apk"
+          python3 - <<'PY'
+          import hashlib, json, os
+          v = os.environ["VERSION"]; f = f"CreoSpace-{v}.apk"; p = f"release/{f}"
+          data = open(p, "rb").read()
+          json.dump({"version": v, "versionCode": int(os.environ["VERSION_CODE"]), "file": f,
+                     "sha256": hashlib.sha256(data).hexdigest().upper(), "size": len(data), "notes": os.environ.get("NOTES") or None},
+                    open("release/android-latest.json", "w"))
+          PY
+          cat release/android-latest.json
+      - if: steps.key.outputs.ok == 'true'
+        uses: actions/upload-artifact@v4
+        with:
+          name: android
+          path: release/*
+          if-no-files-found: error
+
+  publish:
+    needs: [notes, windows, android]
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/download-artifact@v4
+        with: { path: assets, merge-multiple: true }
+      - name: Create the GitHub Release (your server picks it up within 10 minutes)
+        env:
+          GH_TOKEN: ${{ github.token }}
+          NOTES: ${{ needs.notes.outputs.text }}
+        run: |
+          ls -la assets
+          gh release create "v$VERSION" assets/* --repo "$GITHUB_REPOSITORY" --title "CREO SPACE $VERSION" --notes "${NOTES:-Update}" --latest

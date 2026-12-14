@@ -1,0 +1,28 @@
+query FileLibrary($where: FileAssetFilterInput) {
+  files(first: 200, where: $where, order: [{ createdAtUtc: DESC }]) {
+    totalCount
+    nodes { id fileName contentType sizeBytes storage location category clientId projectId taskId versionNumber previousVersionId createdAtUtc createdByUserId }
+  }
+}
+
+query FileLookups {
+  clients(first: 200) { nodes { id businessName } }
+  projects(first: 200) { nodes { id key name clientId } }
+}
+
+query TaskFiles($taskId: UUID!) {
+  taskFiles(taskId: $taskId) { id fileName contentType sizeBytes storage location versionNumber previousVersionId createdAtUtc }
+}
+
+mutation AddFileLink($name: String!, $url: String!, $category: String, $clientId: UUID, $projectId: UUID, $taskId: UUID, $previousVersionId: UUID) {
+  addFileLink(name: $name, url: $url, category: $category, clientId: $clientId, projectId: $projectId, taskId: $taskId, previousVersionId: $previousVersionId) { id }
+}
+
+mutation DeleteFile($id: UUID!) { deleteFile(id: $id) }
+
+query NotificationPrefs { notificationPreferences { category inApp push } }
+mutation SetNotificationPref($category: NotificationCategory!, $inApp: Boolean!, $push: Boolean!) {
+  setNotificationPreference(category: $category, inApp: $inApp, push: $push) { category }
+}
+
+query OnlineMembers { onlineMembers }

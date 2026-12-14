@@ -1,0 +1,123 @@
+@inject ICreoSpaceClient Client
+@inject NavigationManager Nav
+@implements IDisposable
+
+<div style="position:relative" class="cs-hide-mobile">
+    <label class="cs-search">
+        <MudIcon Icon="@Icons.Material.Outlined.Search" Size="Size.Small" />
+        <input id="cs-global-search" placeholder="Search tasks, clients, shoots…" @bind="Term" @bind:event="oninput" @bind:after="OnTermChanged"
+               @onkeydown="OnKey" @onfocus="OnFocusAsync" @onblur="CloseSoonAsync" aria-label="Global search" autocomplete="off" />
+        <span class="cs-kbd">Ctrl K</span>
+    </label>
+    @if (_open)
+    {
+        <div class="cs-card" style="position:absolute;top:52px;left:0;right:0;z-index:30;padding:8px;max-height:60vh;overflow:auto">
+            @if (Term.Trim().Length < 2)
+            {
+                <div class="cs-card-sub" style="padding:8px 8px 4px">Recent searches</div>
+                @foreach (var r in _recent)
+                {
+                    <button class="cs-list-item" style="padding:8px;border:0;border-radius:10px;width:100%;text-align:left;background:none" @onmousedown="() => UseRecentAsync(r.Name)">
+                        <MudIcon Icon="@Icons.Material.Outlined.History" Size="Size.Small" /><div class="cs-li-body"><div class="cs-li-title">@r.Name</div></div>
+                    </button>
+                }
+            }
+            else if (_loading) { <div class="cs-empty">Searching…</div> }
+            else if (_hits.Count == 0) { <div class="cs-empty">No matches for "@Term"</div> }
+            else
+            {
+                @foreach (var group in _hits.GroupBy(h => h.Kind))
+                {
+                    <div class="cs-card-sub" style="padding:8px 8px 4px;text-transform:capitalize">@group.Key</div>
+                    @foreach (var h in group)
+                    {
+                        <a class="cs-list-item" style="padding:8px;border:0;border-radius:10px" href="@h.DeepLink" @onclick="Picked">
+                            <div class="cs-li-body"><div class="cs-li-title">@h.Title</div><div class="cs-li-sub">@h.Subtitle</div></div>
+                        </a>
+                    }
+                }
+            }
+        </div>
+    }
+</div>
+
+@code {
+    private string Term { get; set; } = "";
+    private List<IGlobalSearch_Search> _hits = [];
+    private bool _open, _loading;
+    private CancellationTokenSource? _debounce;
+
+    private async Task OnTermChanged()
+    {
+        _debounce?.Cancel();
+        _debounce = new CancellationTokenSource();
+        var token = _debounce.Token;
+        if (Term.Trim().Length < 2) { _hits = []; _open = false; return; }
+        try
+        {
+            await Task.Delay(250, token);
+            _loading = true; _open = true;
+            var result = await Client.GlobalSearch.ExecuteAsync(Term.Trim(), token);
+            _hits = result.Data?.Search.ToList() ?? [];
+        }
+        catch (OperationCanceledException) { }
+        finally { _loading = false; }
+    }
+
+    private const string RecentPage = "recent-search";
+    private const int RecentKept = 8;
+    private IReadOnlyList<ISavedViews_SavedViews> _recent = [];
+
+    private void OnKey(KeyboardEventArgs e)
+    {
+        if (e.Key == "Escape") _open = false;
+        if (e.Key == "Enter" && _hits.FirstOrDefault() is { } first) { _open = false; _ = RememberAsync(); Term = ""; _hits = []; Nav.NavigateTo(first.DeepLink); }
+    }
+
+    private void Picked()
+    {
+        _open = false;
+        _ = RememberAsync();
+        Term = "";
+        _hits = [];
+    }
+
+    private async Task OnFocusAsync()
+    {
+        if (Term.Trim().Length >= 2) { _open = _hits.Count > 0; return; }
+        var r = await Client.SavedViews.ExecuteAsync(RecentPage);
+        _recent = r.Data?.SavedViews.OrderByDescending(v => v.StateJson).ToList() ?? [];
+        _open = _recent.Count > 0;
+    }
+
+    private async Task UseRecentAsync(string term)
+    {
+        Term = term;
+        await OnTermChanged();
+    }
+
+    /// <summary>Recent searches are stored as personal saved views (page "recent-search"), so they follow you across devices.</summary>
+    private async Task RememberAsync()
+    {
+        var term = Term.Trim();
+        if (term.Length < 2) return;
+        try
+        {
+            var existing = (await Client.SavedViews.ExecuteAsync(RecentPage)).Data?.SavedViews ?? [];
+            var stamp = System.Text.Json.JsonSerializer.Serialize(new { at = DateTime.UtcNow.ToString("O") });
+            var same = existing.FirstOrDefault(v => string.Equals(v.Name, term, StringComparison.OrdinalIgnoreCase));
+            await Client.SaveView.ExecuteAsync(same?.Id, new SavedViewInput { Page = RecentPage, Name = term, StateJson = stamp, IsShared = false });
+            foreach (var old in existing.Where(v => v.Id != same?.Id).OrderByDescending(v => v.StateJson).Skip(RecentKept - 1))
+                await Client.DeleteView.ExecuteAsync(old.Id);
+        }
+        catch (Exception) { /* recent searches are a convenience; never block navigation */ }
+    }
+
+    private async Task CloseSoonAsync()
+    {
+        await Task.Delay(200); // let a click on a result land first
+        _open = false;
+    }
+
+    public void Dispose() => _debounce?.Cancel();
+}

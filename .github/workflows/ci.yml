@@ -1,0 +1,58 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+
+jobs:
+  server-and-ui:
+    runs-on: ubuntu-latest
+    services:
+      postgres:
+        image: postgres:16-alpine
+        env:
+          POSTGRES_PASSWORD: postgres
+        ports: ["5432:5432"]
+        options: >-
+          --health-cmd "pg_isready -U postgres" --health-interval 5s --health-timeout 5s --health-retries 10
+    env:
+      CREO_TEST_DB: Host=localhost;Username=postgres;Password=postgres
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-dotnet@v4
+        with:
+          global-json-file: global.json
+      - run: dotnet restore src/CreoSpace.Api/CreoSpace.Api.csproj
+      - run: dotnet restore src/CreoSpace.DevHost/CreoSpace.DevHost.csproj
+      - run: dotnet restore tests/CreoSpace.Tests/CreoSpace.Tests.csproj
+      - name: Build API, shared UI and preview host
+        run: |
+          dotnet build src/CreoSpace.Api -c Release --no-restore
+          dotnet build src/CreoSpace.DevHost -c Release --no-restore
+      - name: Check the client schema matches the server
+        run: |
+          dotnet run --project src/CreoSpace.Api -c Release --no-build -- schema export --output /tmp/schema.graphql
+          diff -q /tmp/schema.graphql src/CreoSpace.UI/schema.graphql || (echo "::error::Run 'dotnet run --project src/CreoSpace.Api -- schema export --output src/CreoSpace.UI/schema.graphql' and commit." && exit 1)
+        env:
+          ConnectionStrings__Default: Host=localhost;Database=schema_check;Username=postgres;Password=postgres
+          Jwt__SigningKey: ci-only-signing-key-0123456789-abcdefghijkl
+          Jobs__Enabled: "false"
+      - name: Test
+        run: dotnet test tests/CreoSpace.Tests -c Release --no-restore --logger "trx;LogFileName=results.trx"
+      - name: Docker image builds
+        run: docker build -f src/CreoSpace.Api/Dockerfile -t creospace-api:ci .
+
+  apple:
+    # iOS / Mac Catalyst compile check (Windows and Android are built by release.yml). Run on demand.
+    if: github.event_name == 'workflow_dispatch'
+    runs-on: macos-15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-dotnet@v4
+        with:
+          global-json-file: global.json
+      - run: dotnet workload install maui
+      - run: dotnet build src/CreoSpace.App -f net10.0-maccatalyst -c Release
+      - run: dotnet build src/CreoSpace.App -f net10.0-ios -c Release -p:RuntimeIdentifier=ios-arm64 -p:EnableCodeSigning=false

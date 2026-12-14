@@ -1,0 +1,27 @@
+query Me {
+  me {
+    organisationName
+    timeZoneId
+    permissions
+    emailConfirmed
+    twoFactorEnabled
+    member { id displayName email tier designation avatarUrl }
+    workspaces { organisationId name tier }
+  }
+  unreadNotificationCount
+}
+
+query GlobalSearch($term: String!) {
+  search(term: $term, limitPerKind: 5) { kind id title subtitle deepLink }
+}
+
+query Notifications {
+  notifications(first: 40) {
+    nodes { id title body deepLink category isPriority readAtUtc createdAtUtc }
+  }
+  unreadNotificationCount
+}
+
+mutation MarkNotificationsRead($ids: [UUID!]) {
+  markNotificationsRead(ids: $ids)
+}

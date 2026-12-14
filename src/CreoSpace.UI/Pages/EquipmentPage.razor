@@ -1,0 +1,72 @@
+@page "/equipment"
+@inject ICreoSpaceClient Client
+@inject AppState State
+@inject ISnackbar Snackbar
+
+<PageHeader Title="Equipment" Crumb="Production" />
+
+@if (!State.Can("ManageShoots"))
+{
+    <div class="cs-card"><div class="cs-empty">Equipment is managed by managers and owners.</div></div>
+}
+else
+{
+    <div class="cs-card" style="margin-bottom:14px">
+        <div class="cs-card-head"><h3>@(_editId is null ? "Add equipment" : "Edit equipment")</h3><span class="cs-card-sub">Bookable kit is checked for clashes when shoots are scheduled.</span></div>
+        <div style="display:flex;gap:8px;flex-wrap:wrap">
+            <input class="cs-inline-input" placeholder="Name, e.g. Sony FX3 #1" @bind="_name" @bind:event="oninput" />
+            <input class="cs-inline-input" style="flex:0 0 180px" placeholder="Category (Camera, Lens, Light…)" @bind="_category" />
+            <input class="cs-inline-input" style="flex:0 0 180px" placeholder="Serial number" @bind="_serial" />
+            <label class="cs-switch"><input type="checkbox" @bind="_active" /> In service</label>
+            @if (_editId is not null) { <button class="cs-btn ghost sm" @onclick="Reset">Cancel</button> }
+            <button class="cs-btn dark sm" disabled="@string.IsNullOrWhiteSpace(_name)" @onclick="SaveAsync">Save</button>
+        </div>
+    </div>
+
+    @if (_items is null) { <div class="cs-skeleton" style="height:240px"></div> }
+    else if (_items.Count == 0) { <div class="cs-card"><div class="cs-empty">No equipment yet.</div></div> }
+    else
+    {
+        <div class="cs-card" style="padding:8px 8px 0">
+            <table class="cs-table">
+                <thead><tr><th>Item</th><th>Category</th><th>Serial</th><th>Status</th><th></th></tr></thead>
+                <tbody>
+                    @foreach (var e in _items)
+                    {
+                        <tr style="@(e.IsActive ? "" : "opacity:.55")">
+                            <td class="cs-li-title">@e.Name</td><td>@(e.Category ?? "—")</td><td>@(e.SerialNumber ?? "—")</td>
+                            <td><span class="cs-chip @(e.IsActive ? "ok" : "")">@(e.IsActive ? "In service" : "Retired")</span></td>
+                            <td style="text-align:right"><button class="cs-btn ghost sm" @onclick="() => Edit(e)">Edit</button></td>
+                        </tr>
+                    }
+                </tbody>
+            </table>
+        </div>
+    }
+}
+
+@code {
+    private IReadOnlyList<IEquipmentList_AllEquipment>? _items;
+    private Guid? _editId;
+    private string? _name, _category, _serial;
+    private bool _active = true;
+
+    protected override async Task OnInitializedAsync()
+    {
+        if (State.Can("ManageShoots")) await LoadAsync();
+    }
+
+    private async Task LoadAsync() => _items = (await Client.EquipmentList.ExecuteAsync()).Data?.AllEquipment ?? [];
+
+    private void Edit(IEquipmentList_AllEquipment e) => (_editId, _name, _category, _serial, _active) = (e.Id, e.Name, e.Category, e.SerialNumber, e.IsActive);
+    private void Reset() => (_editId, _name, _category, _serial, _active) = (null, null, null, null, true);
+
+    private async Task SaveAsync()
+    {
+        var r = await Client.SaveEquipment.ExecuteAsync(_editId, _name!.Trim(), _category, _serial, _active);
+        if (r.IsErrorResult()) { Snackbar.Add(r.Errors[0].Message, Severity.Error); return; }
+        Snackbar.Add("Saved", Severity.Success);
+        Reset();
+        await LoadAsync();
+    }
+}

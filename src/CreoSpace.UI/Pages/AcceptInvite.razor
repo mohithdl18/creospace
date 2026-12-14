@@ -1,0 +1,6 @@
+@page "/accept-invite"
+@inject NavigationManager Nav
+@* Signed-out users see the accept form (MainLayout shows AuthPage). A user who is already signed in is sent home. *@
+@code {
+    protected override void OnInitialized() => Nav.NavigateTo("/", replace: true);
+}

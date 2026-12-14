@@ -1,0 +1,20 @@
+query ReportFilters {
+  clients(first: 200) { nodes { id businessName } }
+  projects(first: 200) { nodes { id key name } }
+  members(first: 200) { nodes { id displayName } }
+  departments { id name }
+}
+
+query RunReport($name: String!, $filter: ReportFilterInput!) {
+  report(name: $name, filter: $filter) {
+    name
+    figures { key label value unit definition }
+    breakdownTitle
+    breakdown { label value }
+    tables { title columns rows }
+    dataNotes
+    flow { date stage category count }
+  }
+}
+
+query ReportExportUrl($name: String!, $filter: ReportFilterInput!) { reportExportUrl(name: $name, filter: $filter) }

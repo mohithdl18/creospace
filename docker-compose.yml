@@ -1,0 +1,121 @@
+# CREO SPACE server stack: API + PostgreSQL, plus the public entry point chosen in .env:
+#   COMPOSE_PROFILES=ngrok   → ngrok free dev domain (https://<name>.ngrok-free.app)   ← the runbook's current path
+#   COMPOSE_PROFILES=funnel  → Tailscale Funnel (free ts.net address, no domain)   ← runbook Appendix A
+#   COMPOSE_PROFILES=tunnel  → Cloudflare Tunnel (your own domain on Cloudflare)    ← runbook Appendix B
+# Windows laptop: run deploy\windows\setup.ps1 (see docs/GO-LIVE.md).  Linux VPS: cp .env.example .env → docker compose up -d --build
+services:
+  db:
+    image: postgres:16-alpine
+    restart: unless-stopped
+    environment:
+      POSTGRES_DB: ${POSTGRES_DB:-creospace}
+      POSTGRES_USER: ${POSTGRES_USER:-creospace}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?Set POSTGRES_PASSWORD in .env}
+    volumes:
+      - pgdata:/var/lib/postgresql/data
+      - ./deploy/backups:/backups
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U $${POSTGRES_USER} -d $${POSTGRES_DB}"]
+      interval: 10s
+      timeout: 5s
+      retries: 10
+    # Not published to the host: only the API container can reach the database.
+
+  api:
+    build:
+      context: .
+      dockerfile: src/CreoSpace.Api/Dockerfile
+    restart: unless-stopped
+    depends_on:
+      db:
+        condition: service_healthy
+    environment:
+      ConnectionStrings__Default: Host=db;Port=5432;Database=${POSTGRES_DB:-creospace};Username=${POSTGRES_USER:-creospace};Password=${POSTGRES_PASSWORD}
+      Jwt__SigningKey: ${JWT_SIGNING_KEY:?Set JWT_SIGNING_KEY in .env (64+ random characters)}
+      # Public https address of this API (behind your reverse proxy). Invite, password-reset and confirmation links open pages served here.
+      App__PublicUrl: ${APP_PUBLIC_URL:?Set APP_PUBLIC_URL in .env, e.g. https://app.creospace.dpdns.org}
+      DataProtection__KeysPath: /data/keys
+      # The API port is bound to 127.0.0.1 below, so only Funnel / the tunnel / your reverse proxy can reach it: trust its forwarded headers.
+      ReverseProxy__TrustForwardedHeaders: "true"
+      Database__MigrateOnStartup: ${MIGRATE_ON_STARTUP:-true}
+      Smtp__Host: ${SMTP_HOST:-}
+      Smtp__Port: ${SMTP_PORT:-587}
+      Smtp__User: ${SMTP_USER:-}
+      Smtp__Password: ${SMTP_PASSWORD:-}
+      Smtp__From: ${SMTP_FROM:-CREO SPACE <no-reply@example.com>}
+      # Per-file upload cap (95 MB). Keeps uploads within what free tunnels relay comfortably; use links for big footage.
+      Storage__MaxUploadBytes: ${MAX_UPLOAD_BYTES:-99614720}
+      # App updates: published by the GitHub release workflow, fetched here, served at /updates/…
+      Updates__Path: /data/updates
+      Updates__GitHubRepo: ${UPDATES_GITHUB_REPO:-}
+      Updates__GitHubToken: ${UPDATES_GITHUB_TOKEN:-}
+      # Push notifications: put the Firebase service-account JSON in ./secrets/firebase.json (never commit it).
+      Push__Firebase__CredentialsFile: ${FIREBASE_CREDENTIALS_FILE:-}
+    volumes:
+      - files:/data/files
+      - dpkeys:/data/keys
+      - updates:/data/updates
+      - ./secrets:/run/secrets:ro
+    ports:
+      # Bind to localhost and put a TLS reverse proxy (Caddy/Nginx) in front. See docs/HANDOVER.md.
+      - "127.0.0.1:8080:8080"
+    healthcheck:
+      test: ["CMD-SHELL", "bash -c 'exec 3<>/dev/tcp/127.0.0.1/8080 && printf \"GET /health HTTP/1.0\\r\\n\\r\\n\" >&3 && grep -q Healthy <&3'"]
+      interval: 30s
+      timeout: 5s
+      retries: 3
+
+  # ngrok (profile "ngrok"): publishes the API at the account's free dev domain, which never changes.
+  # --url is APP_PUBLIC_URL, so the address the apps use and the address ngrok serves can't drift apart.
+  ngrok:
+    image: ngrok/ngrok:latest
+    profiles: ["ngrok"]
+    restart: unless-stopped
+    command: ["http", "http://api:8080", "--url", "${APP_PUBLIC_URL}", "--log", "stdout"]
+    environment:
+      NGROK_AUTHTOKEN: ${NGROK_AUTHTOKEN:-}
+    depends_on:
+      api:
+        condition: service_started
+
+  # Tailscale Funnel (profile "funnel"): publishes the API at https://creospace.<your-tailnet>.ts.net with a free,
+  # permanent HTTPS address. No router ports, no domain needed. Routing lives in deploy/tailscale/serve.json.
+  funnel:
+    image: tailscale/tailscale:stable
+    profiles: ["funnel"]
+    hostname: creospace
+    restart: unless-stopped
+    environment:
+      TS_AUTHKEY: ${TAILSCALE_AUTHKEY:-}
+      TS_HOSTNAME: creospace
+      TS_STATE_DIR: /var/lib/tailscale
+      TS_SERVE_CONFIG: /config/serve.json
+      TS_AUTH_ONCE: "true"
+      TS_USERSPACE: "true"
+    volumes:
+      - tsstate:/var/lib/tailscale
+      - ./deploy/tailscale/serve.json:/config/serve.json:ro
+    depends_on:
+      api:
+        condition: service_started
+
+  # Cloudflare Tunnel (profile "tunnel"): publishes the API on your domain, e.g. https://app.creospace.dpdns.org.
+  # The tunnel's public hostname points at http://api:8080 (set in the Cloudflare dashboard).
+  tunnel:
+    image: cloudflare/cloudflared:latest
+    profiles: ["tunnel"]
+    restart: unless-stopped
+    command: tunnel --no-autoupdate run
+    environment:
+      TUNNEL_TOKEN: ${CLOUDFLARE_TUNNEL_TOKEN:-}
+    depends_on:
+      api:
+        condition: service_started
+
+volumes:
+  pgdata:
+  files:
+  dpkeys:
+  updates:
+  # Tailscale identity: keep it, or the server gets a new address (creospace-1…) and the apps can't find it.
+  tsstate:

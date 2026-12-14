@@ -1,0 +1,168 @@
+@page "/editing"
+@inject ICreoSpaceClient Client
+@inject AppState State
+@inject RealtimeClient Realtime
+@inject ISnackbar Snackbar
+@inject IDialogService Dialogs
+@implements IDisposable
+
+<PageHeader Title="Editor Schedule" Crumb="Post-production" />
+
+<div style="display:flex;gap:10px;flex-wrap:wrap;align-items:center;margin-bottom:14px">
+    <div class="cs-pill-group">
+        <button class="cs-icon-btn" style="width:34px;height:34px;border:0" @onclick="() => ShiftAsync(-7)" aria-label="Previous week"><MudIcon Icon="@Icons.Material.Outlined.ChevronLeft" Size="Size.Small" /></button>
+        <button class="cs-pill active" @onclick="() => GoAsync(DateTime.Today)">This week</button>
+        <button class="cs-icon-btn" style="width:34px;height:34px;border:0" @onclick="() => ShiftAsync(7)" aria-label="Next week"><MudIcon Icon="@Icons.Material.Outlined.ChevronRight" Size="Size.Small" /></button>
+    </div>
+    <span class="cs-card-sub">Capacity for @_from.ToString("dd MMM") – @_from.AddDays(6).ToString("dd MMM"). @(CanAssign ? "Drag an edit onto an editor to assign it." : "")</span>
+    <div class="cs-topbar-spacer"></div>
+    <label class="cs-switch"><input type="checkbox" @bind="_showAll" /> Show everyone (not just editors)</label>
+</div>
+
+@if (_error is not null) { <div class="cs-error">@_error <button class="cs-btn ghost sm" @onclick="LoadAsync">Retry</button></div> }
+else if (_data is null) { <div class="cs-skeleton" style="height:480px"></div> }
+else
+{
+    <MudDropContainer T="Card" @ref="_container" Items="_cards" ItemsSelector="@((c, zone) => c.Zone == zone)" ItemDropped="OnDroppedAsync"
+                      CanDrop="@((c, zone) => CanAssign)" Class="cs-ed-layout">
+        <ChildContent>
+            <section class="cs-card cs-ed-queue">
+                <div class="cs-card-head"><h3>Unassigned <span class="cs-card-sub">@_cards.Count(c => c.Zone == "queue")</span></h3></div>
+                <MudDropZone T="Card" Identifier="queue" Class="cs-ed-zone" />
+                @if (!_cards.Any(c => c.Zone == "queue")) { <div class="cs-card-sub">Every edit has an editor.</div> }
+            </section>
+            <div class="cs-ed-rows">
+                @foreach (var m in Editors)
+                {
+                    var load = _data.Workload.FirstOrDefault(w => w.MemberId == m.Id);
+                    <section class="cs-card cs-ed-row">
+                        <div class="cs-ed-who">
+                            <span class="cs-avatar sm">@Format.Initials(m.DisplayName)</span>
+                            <div style="min-width:0;flex:1">
+                                <div class="cs-li-title">@m.DisplayName</div>
+                                <div class="cs-li-sub">@(m.Specialisation ?? Format.Enum(m.Tier))</div>
+                                @if (load is not null)
+                                {
+                                    <div class="cs-bar @(load.State == "Overloaded" ? "over" : "lime")" style="margin-top:6px"><span style="width:@Math.Min(100, load.UtilisationPercent).ToString(CultureInfo.InvariantCulture)%"></span></div>
+                                    <div class="cs-li-sub" style="margin-top:3px">@load.CommittedHours.ToString("0.#") / @load.CapacityHours.ToString("0.#") h · @Format.Enum(load.State)</div>
+                                }
+                            </div>
+                        </div>
+                        <MudDropZone T="Card" Identifier="@m.Id.ToString()" Class="cs-ed-zone horizontal" />
+                    </section>
+                }
+            </div>
+        </ChildContent>
+        <ItemRenderer>
+            <div class="cs-ed-card @(context.Overdue ? "overdue" : "")" title="@context.Title">
+                <div class="cs-task-key">@context.Code · @context.TaskKey <span style="flex:1"></span><span class="cs-chip" style="height:20px">@Format.Enum(context.Status)</span></div>
+                <div class="cs-li-title" style="white-space:normal">@context.Title</div>
+                <div class="cs-li-sub">@(context.Client ?? "") @(context.Hours is { } h ? $"· {h:0.#} h" : "· no estimate")</div>
+                <div class="cs-li-sub" style="@(context.Overdue ? "color:#DC2626;font-weight:500" : "")">@(context.Deadline is { } d ? $"Due {d.LocalDateTime:ddd dd MMM, HH:mm}" : "No deadline")</div>
+            </div>
+        </ItemRenderer>
+    </MudDropContainer>
+}
+
+@code {
+    private sealed class Card
+    {
+        public Guid Id { get; init; }
+        public string Code { get; init; } = "";
+        public string Title { get; init; } = "";
+        public string TaskKey { get; init; } = "";
+        public string? Client { get; init; }
+        public EditingStatus Status { get; init; }
+        public DateTimeOffset? Deadline { get; init; }
+        public decimal? Hours { get; init; }
+        public long Version { get; set; }
+        public bool Overdue { get; init; }
+        public string Zone { get; set; } = "queue";
+    }
+
+    private MudDropContainer<Card>? _container;
+    private IEditorScheduleResult? _data;
+    private List<Card> _cards = [];
+    private DateTime _from = Monday(DateTime.Today);
+    private bool _showAll;
+    private string? _error;
+
+    private bool CanAssign => State.Can("ManageEditingSchedule");
+
+    /// <summary>Editors = creative members whose specialisation mentions editing, anyone already holding an edit, or everyone when toggled.</summary>
+    private IEnumerable<IEditorSchedule_Members_Nodes> Editors => (_data?.Members?.Nodes ?? []).Where(m =>
+        _showAll || _cards.Any(c => c.Zone == m.Id.ToString())
+        || (m.Specialisation?.Contains("edit", StringComparison.OrdinalIgnoreCase) ?? false)
+        || (m.Specialisation?.Contains("post", StringComparison.OrdinalIgnoreCase) ?? false))
+        .Where(m => CanAssign || m.Id == State.Me?.Member.Id);
+
+    private static DateTime Monday(DateTime d) => d.Date.AddDays(-(((int)d.DayOfWeek + 6) % 7));
+
+    protected override async Task OnInitializedAsync()
+    {
+        Realtime.ScheduleChanged += Reload;
+        await LoadAsync();
+        // First visit with nobody tagged as an editor: show everyone so there's somewhere to drop.
+        if (!Editors.Any()) _showAll = true;
+    }
+
+    private async Task LoadAsync()
+    {
+        _error = null;
+        var r = await Client.EditorSchedule.ExecuteAsync(DateOnly.FromDateTime(_from), DateOnly.FromDateTime(_from.AddDays(6)));
+        if (r.IsErrorResult()) { _error = r.Errors[0].Message; return; }
+        _data = r.Data;
+        var now = DateTimeOffset.UtcNow;
+        _cards = (_data!.EditingAssignments?.Nodes ?? []).Select(e => new Card
+        {
+            Id = e.Id, Code = e.Code, Title = e.DeliverableTitle, TaskKey = e.Task?.Key ?? "", Client = e.Task?.Client?.BusinessName,
+            Status = e.Status, Deadline = e.DeadlineUtc, Hours = e.EstimatedHours, Version = e.Version,
+            Overdue = e.DeadlineUtc < now && e.Status is not (EditingStatus.Approved or EditingStatus.FinalExport),
+            Zone = e.EditorId?.ToString() ?? "queue",
+        }).ToList();
+        _container?.Refresh();
+    }
+
+    private async Task ShiftAsync(int days) { _from = _from.AddDays(days); await LoadAsync(); }
+    private async Task GoAsync(DateTime d) { _from = Monday(d); await LoadAsync(); }
+
+    private async Task OnDroppedAsync(MudItemDropInfo<Card> drop)
+    {
+        if (drop.Item is not { } card || drop.DropzoneIdentifier == card.Zone) return;
+        if (drop.DropzoneIdentifier == "queue") { Snackbar.Add("To unassign, pick another editor; edits always need an owner once assigned.", Severity.Info); _container?.Refresh(); return; }
+        var editorId = Guid.Parse(drop.DropzoneIdentifier);
+        var old = card.Zone;
+        card.Zone = drop.DropzoneIdentifier;
+        _container?.Refresh();
+
+        if (!await AssignAsync(card, editorId, acknowledge: false))
+        {
+            card.Zone = old;
+            _container?.Refresh();
+        }
+    }
+
+    private async Task<bool> AssignAsync(Card card, Guid editorId, bool acknowledge)
+    {
+        var r = await Client.AssignEdit.ExecuteAsync(card.Id, new EditingUpdateInput { EditorId = editorId, AcknowledgeOverload = acknowledge }, card.Version);
+        if (!r.IsErrorResult())
+        {
+            Snackbar.Add($"{card.Code} assigned", Severity.Success);
+            await LoadAsync();
+            return true;
+        }
+        var err = r.Errors[0];
+        if (err.Code == "SCHEDULE_CONFLICT" && !acknowledge && err.Message.Contains("Confirm"))
+        {
+            var ok = await Dialogs.ShowMessageBoxAsync("Editor would be overloaded", err.Message.Replace(" Confirm to assign anyway.", ""), yesText: "Assign anyway", cancelText: "Cancel");
+            if (ok == true) return await AssignAsync(card, editorId, acknowledge: true);
+            return false;
+        }
+        Snackbar.Add(err.Message, Severity.Error);
+        if (err.Code == "CONFLICT") await LoadAsync();
+        return false;
+    }
+
+    private void Reload() => InvokeAsync(async () => { await LoadAsync(); StateHasChanged(); });
+    public void Dispose() => Realtime.ScheduleChanged -= Reload;
+}

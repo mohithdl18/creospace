@@ -1,0 +1,28 @@
+query Team {
+  members(first: 200, order: [{ displayName: ASC }]) {
+    nodes {
+      id displayName email phone designation specialisation tier isActive employeeCode departmentId
+      dailyCapacityHours workingDays workdayStart workdayEnd
+      department { name }
+    }
+  }
+  departments { id name }
+}
+
+query PendingInvitations {
+  pendingInvitations { id email displayName tier expiresAtUtc createdAtUtc }
+}
+
+query LeaveRange($from: DateTime!, $to: DateTime!) {
+  leave(fromUtc: $from, toUtc: $to) { id memberId startUtc endUtc type note member { displayName } }
+}
+
+mutation InviteMember($input: InviteRequestInput!) { inviteMember(input: $input) { ...InviteLink } }
+mutation RenewInviteLink($id: UUID!, $sendEmail: Boolean!) { renewInviteLink(invitationId: $id, sendEmail: $sendEmail) { ...InviteLink } }
+fragment InviteLink on InviteResult { invitationId email link expiresAtUtc emailed }
+mutation RevokeInvitation($id: UUID!) { revokeInvitation(id: $id) }
+mutation SetMemberTier($id: UUID!, $tier: AccountTier!) { setMemberTier(memberId: $id, tier: $tier) { id } }
+mutation SetMemberActive($id: UUID!, $active: Boolean!) { setMemberActive(memberId: $id, active: $active) { id } }
+mutation UpdateMemberProfile($id: UUID!, $input: MemberProfileInput!) { updateMemberProfile(memberId: $id, input: $input) { id } }
+mutation AddLeave($memberId: UUID!, $start: DateTime!, $end: DateTime!, $type: LeaveType!, $note: String) { addLeave(memberId: $memberId, startUtc: $start, endUtc: $end, type: $type, note: $note) { id } }
+mutation DeleteLeave($id: UUID!) { deleteLeave(id: $id) }

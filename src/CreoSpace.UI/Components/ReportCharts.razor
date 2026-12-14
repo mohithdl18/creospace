@@ -1,0 +1,91 @@
+@* Report charts in pure SVG (no JS): horizontal bars for a breakdown, stacked areas for cumulative flow. *@
+@using System.Globalization
+@using System.Text
+
+@if (Kind == "bars")
+{
+    if (Bars.Count == 0) { <div class="cs-empty">No data in this period.</div> }
+    else
+    {
+        <svg viewBox="0 0 560 @F(BarsHeight)" style="width:100%;height:auto;display:block" role="img" aria-label="@Title">@((MarkupString)BarsSvg())</svg>
+    }
+}
+else
+{
+    if (Flow.Select(f => f.Date).Distinct().Count() < 2) { <div class="cs-empty">The flow chart needs at least two nightly snapshots in the period.</div> }
+    else
+    {
+        <svg viewBox="0 0 560 220" style="width:100%;height:auto;display:block" role="img" aria-label="Cumulative flow">@((MarkupString)FlowSvg())</svg>
+        <div class="cs-legend" style="display:flex;gap:14px;flex-wrap:wrap;margin-top:8px">
+            @foreach (var (cat, colour) in Palette) { <span class="cs-card-sub" style="display:inline-flex;gap:6px;align-items:center"><span style="background:@colour;width:10px;height:10px;border-radius:3px;display:inline-block;border:1px solid rgba(0,0,0,.08)"></span>@Label(cat)</span> }
+        </div>
+    }
+}
+
+@code {
+    [Parameter] public string Kind { get; set; } = "bars";
+    [Parameter] public string? Title { get; set; }
+    [Parameter] public IReadOnlyList<IRunReport_Report_Breakdown> Bars { get; set; } = [];
+    [Parameter] public IReadOnlyList<IRunReport_Report_Flow> Flow { get; set; } = [];
+
+    private static readonly (StageCategory Cat, string Colour)[] Palette =
+    [
+        (StageCategory.Done, "#111111"), (StageCategory.Review, "#737373"), (StageCategory.InProgress, "#D4FF00"), (StageCategory.ToDo, "#D4D4D4"), (StageCategory.Backlog, "#EDEDED"),
+    ];
+
+    private static string Label(StageCategory c) => c switch { StageCategory.ToDo => "To do", StageCategory.InProgress => "In progress", _ => c.ToString() };
+    private double BarsHeight => 16 + Bars.Count * 30;
+
+    private string BarsSvg()
+    {
+        var max = Math.Max(1, Bars.Max(b => b.Value));
+        var sb = new StringBuilder();
+        for (var i = 0; i < Bars.Count; i++)
+        {
+            var b = Bars[i];
+            var y = 8 + i * 30;
+            var w = Math.Max(2, 330 * b.Value / max);
+            sb.Append($"<text x='160' y='{F(y + 15)}' text-anchor='end' font-size='12' fill='#171717'>{Esc(Trim(b.Label, 24))}</text>");
+            sb.Append($"<rect x='170' y='{F(y + 3)}' width='330' height='16' rx='8' fill='#F2F3F5'/>");
+            sb.Append($"<rect x='170' y='{F(y + 3)}' width='{F(w)}' height='16' rx='8' fill='{(i == 0 ? "#D4FF00" : "#111111")}'/>");
+            sb.Append($"<text x='{F(178 + w)}' y='{F(y + 15)}' font-size='12' fill='#737373'>{F(b.Value, "0.#")}</text>");
+        }
+        return sb.ToString();
+    }
+
+    private string FlowSvg()
+    {
+        const double W = 560, H = 220, L = 34, R = 10, T = 10, B = 26;
+        var dates = Flow.Select(f => f.Date).Distinct().OrderBy(d => d).ToList();
+        var counts = dates.ToDictionary(d => d, d => Flow.Where(f => f.Date == d).ToDictionary(f => f.Category, f => f.Count));
+        var stacks = dates.Select(d => Palette.Sum(p => counts[d].GetValueOrDefault(p.Cat))).ToList();
+        var max = Math.Max(1, stacks.Max());
+        double X(int i) => L + (W - L - R) * i / (dates.Count - 1);
+        double Y(double v) => T + (H - T - B) * (1 - v / max);
+
+        var sb = new StringBuilder();
+        for (var g = 0; g <= 4; g++)
+        {
+            var v = max * g / 4.0;
+            sb.Append($"<line x1='{F(L)}' x2='{F(W - R)}' y1='{F(Y(v))}' y2='{F(Y(v))}' stroke='#E7E7E7'/>");
+            sb.Append($"<text x='{F(L - 6)}' y='{F(Y(v) + 4)}' font-size='10' fill='#737373' text-anchor='end'>{F(v, "0")}</text>");
+        }
+        // Draw from the top band down so each band's lower edge is the cumulative total of the bands beneath it.
+        for (var p = 0; p < Palette.Length; p++)
+        {
+            var below = Palette.Skip(p + 1).Select(x => x.Cat).ToList();
+            var top = dates.Select((d, i) => (X(i), Y(below.Sum(c => counts[d].GetValueOrDefault(c)) + counts[d].GetValueOrDefault(Palette[p].Cat)))).ToList();
+            var bottom = dates.Select((d, i) => (X(i), Y(below.Sum(c => counts[d].GetValueOrDefault(c))))).Reverse();
+            var pts = string.Join(" ", top.Concat(bottom).Select(pt => $"{F(pt.Item1)},{F(pt.Item2)}"));
+            sb.Append($"<polygon points='{pts}' fill='{Palette[p].Colour}' opacity='0.95'/>");
+        }
+        var step = Math.Max(1, dates.Count / 6);
+        for (var i = 0; i < dates.Count; i += step)
+            sb.Append($"<text x='{F(X(i))}' y='{F(H - 8)}' font-size='10' fill='#737373' text-anchor='middle'>{dates[i]:dd MMM}</text>");
+        return sb.ToString();
+    }
+
+    private static string Trim(string s, int n) => s.Length <= n ? s : s[..(n - 1)] + "…";
+    private static string Esc(string s) => System.Net.WebUtility.HtmlEncode(s);
+    private static string F(double v, string fmt = "0.##") => v.ToString(fmt, CultureInfo.InvariantCulture);
+}

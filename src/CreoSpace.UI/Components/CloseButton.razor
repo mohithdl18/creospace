@@ -1,0 +1,5 @@
+<button class="cs-icon-btn" style="width:36px;height:36px" @onclick="OnClick" aria-label="Close"><MudIcon Icon="@Icons.Material.Outlined.Close" Size="Size.Small" /></button>
+
+@code {
+    [Parameter] public EventCallback OnClick { get; set; }
+}

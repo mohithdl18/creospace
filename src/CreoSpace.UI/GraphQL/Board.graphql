@@ -1,0 +1,40 @@
+query BoardProjects {
+  projects(first: 100, where: { status: { in: [PLANNING, ACTIVE, ON_HOLD] } }) {
+    nodes { id key name workflowId usesSprints client { businessName } }
+  }
+  workflows { id name stages { id name order category wipLimit executionTeamCanEnter isApprovalStage } }
+}
+
+query BoardTasks($projectId: UUID!) {
+  tasks(first: 500, where: { projectId: { eq: $projectId }, parentTaskId: { eq: null } }, order: [{ rank: ASC }]) {
+    nodes {
+      ...BoardCard
+    }
+  }
+}
+
+fragment BoardCard on Task {
+  id key title version stageId rank priority dueDate isBlocked approvalStatus revisionCount
+  assignee { id displayName avatarUrl }
+  client { businessName }
+  taskType { name }
+  checklist { isDone }
+}
+
+mutation MoveTask($input: MoveTaskInput!) {
+  moveTask(input: $input) { id stageId rank version }
+}
+
+mutation CreateTask($input: CreateTaskInput!) {
+  createTask(input: $input) { id key }
+}
+
+query MyTasks {
+  myTasks(first: 100, order: [{ dueDate: ASC }]) {
+    nodes {
+      id key title dueDate priority isBlocked approvalStatus
+      stage { name category }
+      project { name key }
+    }
+  }
+}

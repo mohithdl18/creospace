@@ -1,0 +1,285 @@
+@page "/automations"
+@using System.Text.Json
+@using System.Text.Json.Nodes
+@inject ICreoSpaceClient Client
+@inject AppState State
+@inject ISnackbar Snackbar
+
+<PageHeader Title="Automations" Crumb="@(_tab == "rules" ? "Rules" : "Run history")" />
+
+@if (!State.Can("ManageAutomations"))
+{
+    <div class="cs-card"><div class="cs-empty">Only workspace owners can configure automations.</div></div>
+}
+else
+{
+    <div style="display:flex;gap:10px;align-items:center;flex-wrap:wrap;margin-bottom:14px">
+        <div class="cs-pill-group" role="tablist">
+            <button class="cs-pill @(_tab == "rules" ? "active" : "")" @onclick="@(() => _tab = "rules")">Rules</button>
+            <button class="cs-pill @(_tab == "history" ? "active" : "")" @onclick="ShowHistoryAsync">Run history</button>
+        </div>
+        <div class="cs-topbar-spacer"></div>
+        @if (_tab == "rules") { <button class="cs-btn dark" @onclick="() => StartEdit(null)"><MudIcon Icon="@Icons.Material.Filled.Add" Size="Size.Small" />New rule</button> }
+    </div>
+
+    @if (_error is not null) { <div class="cs-error">@_error <button class="cs-btn ghost sm" @onclick="LoadAsync">Retry</button></div> }
+    else if (_data is null) { <div class="cs-skeleton" style="height:360px"></div> }
+    else if (_tab == "rules")
+    {
+        <div class="cs-bento">
+            <section class="cs-card @(_edit is null ? "span-12" : "span-7")">
+                <div class="cs-card-head"><h3>Rules</h3><span class="cs-card-sub">When <b>trigger</b> → if <b>conditions</b> → do <b>action</b>. Each rule runs once per event.</span></div>
+                @if (_data.AutomationRules.Count == 0) { <div class="cs-empty">No rules yet.</div> }
+                <div class="cs-list">
+                    @foreach (var r in _data.AutomationRules)
+                    {
+                        <div class="cs-list-item @(r.Id == _edit?.Id ? "selected" : "")" style="align-items:center">
+                            <span class="cs-file-icon" style="background:@(r.IsEnabled ? "var(--cs-lime)" : "var(--cs-bg)")"><MudIcon Icon="@Icons.Material.Outlined.Bolt" Size="Size.Small" /></span>
+                            <div class="cs-li-body">
+                                <div class="cs-li-title">@r.Name</div>
+                                <div class="cs-li-sub">@TriggerLabel(r.Trigger)@Summary(r.ConditionsJson) → @ActionLabel(r.Trigger, r.Action)@Summary(r.ActionParamsJson)</div>
+                            </div>
+                            <label class="cs-switch" title="@(r.IsEnabled ? "Enabled" : "Disabled")">
+                                <input type="checkbox" checked="@r.IsEnabled" @onchange="e => ToggleAsync(r.Id, (bool)e.Value!)" aria-label="Enabled" /><span></span>
+                            </label>
+                            <button class="cs-btn ghost sm" @onclick="() => StartEdit(r)">Edit</button>
+                        </div>
+                    }
+                </div>
+            </section>
+
+            @if (_edit is not null)
+            {
+                <section class="cs-card span-5">
+                    <div class="cs-card-head"><h3>@(_edit.Id is null ? "New rule" : "Edit rule")</h3><CloseButton OnClick="() => _edit = null" /></div>
+                    <div style="display:flex;flex-direction:column;gap:12px">
+                        <label class="cs-field">Name<input class="cs-inline-input" @bind="_edit.Name" @bind:event="oninput" /></label>
+                        <label class="cs-field">When
+                            <select class="cs-inline-input" value="@_edit.Trigger" @onchange="e => SetTrigger(Enum.Parse<AutomationTrigger>((string)e.Value!))">
+                                @foreach (var t in _data.AutomationCatalog) { <option value="@t.Trigger">@t.Label</option> }
+                            </select>
+                        </label>
+                        @if (Info is { } info)
+                        {
+                            <div class="cs-card-sub">@info.Description</div>
+                            @foreach (var c in info.Conditions) { @Field(c, _edit.Conditions) }
+                            <label class="cs-field">Then
+                                <select class="cs-inline-input" @bind="_edit.Action">
+                                    @foreach (var a in info.Actions) { <option value="@a.Action">@a.Label</option> }
+                                </select>
+                            </label>
+                            @foreach (var p in info.Actions.FirstOrDefault(a => a.Action == _edit.Action)?.Params ?? []) { @Field(p, _edit.Params) }
+                        }
+                        <div style="display:flex;gap:12px;align-items:center">
+                            <label class="cs-field" style="flex:0 0 120px">Retries<input type="number" min="0" max="10" class="cs-inline-input" @bind="_edit.MaxRetries" /></label>
+                            <label style="display:flex;gap:8px;align-items:center;margin-top:18px"><input type="checkbox" @bind="_edit.Enabled" />Enabled</label>
+                        </div>
+                        <div style="display:flex;gap:8px">
+                            @if (_edit.Id is { } id) { <button class="cs-btn ghost sm" style="color:var(--cs-danger)" @onclick="() => DeleteAsync(id)">Delete</button> }
+                            <div class="cs-topbar-spacer"></div>
+                            <button class="cs-btn ghost sm" @onclick="() => _edit = null">Cancel</button>
+                            <button class="cs-btn dark sm" disabled="@(string.IsNullOrWhiteSpace(_edit.Name) || _saving)" @onclick="SaveAsync">Save rule</button>
+                        </div>
+                    </div>
+                </section>
+            }
+        </div>
+    }
+    else
+    {
+        <section class="cs-card" style="padding:8px 8px 0">
+            @if (_logs is null) { <div class="cs-skeleton" style="height:240px"></div> }
+            else if (_logs.Count == 0) { <div class="cs-empty">No runs yet.</div> }
+            else
+            {
+                <table class="cs-table">
+                    <thead><tr><th>When</th><th>Rule</th><th>Event</th><th>Status</th><th>Attempt</th><th>Result</th><th></th></tr></thead>
+                    <tbody>
+                        @foreach (var l in _logs)
+                        {
+                            <tr>
+                                <td style="white-space:nowrap">@l.RanAtUtc.ToLocalTime().ToString("dd MMM, HH:mm")</td>
+                                <td>@(_data.AutomationRules.FirstOrDefault(r => r.Id == l.RuleId)?.Name ?? "Deleted rule")</td>
+                                <td class="cs-card-sub">@l.IdempotencyKey.Split(':')[0]</td>
+                                <td><span class="cs-chip @(l.Status == AutomationRunStatus.Succeeded ? "ok" : l.Status == AutomationRunStatus.Failed ? "danger" : "")">@l.Status</span></td>
+                                <td>@l.Attempt</td>
+                                <td class="cs-card-sub" style="max-width:340px">@(l.Error ?? Result(l.ResultJson))</td>
+                                <td>@if (l.Status == AutomationRunStatus.Failed) { <button class="cs-btn ghost sm" @onclick="() => RetryAsync(l.Id)">Retry</button> }</td>
+                            </tr>
+                        }
+                    </tbody>
+                </table>
+                @if (_cursor is not null) { <div style="padding:12px;text-align:center"><button class="cs-btn ghost sm" @onclick="MoreAsync">Load more</button></div> }
+            }
+        </section>
+    }
+}
+
+@code {
+    private sealed class RuleEdit
+    {
+        public Guid? Id;
+        public string Name = "";
+        public AutomationTrigger Trigger;
+        public AutomationAction Action;
+        public Dictionary<string, string?> Conditions = [];
+        public Dictionary<string, string?> Params = [];
+        public bool Enabled = true;
+        public int MaxRetries = 2;
+    }
+
+    private string _tab = "rules";
+    private string? _error, _cursor;
+    private bool _saving;
+    private IAutomationsResult? _data;
+    private List<IAutomationHistory_AutomationLogs_Nodes>? _logs;
+    private RuleEdit? _edit;
+
+    private IAutomations_AutomationCatalog? Info => _data?.AutomationCatalog.FirstOrDefault(t => t.Trigger == _edit?.Trigger);
+
+    protected override Task OnInitializedAsync() => State.Can("ManageAutomations") ? LoadAsync() : Task.CompletedTask;
+
+    private async Task LoadAsync()
+    {
+        _error = null;
+        var r = await Client.Automations.ExecuteAsync();
+        if (r.IsErrorResult()) { _error = r.Errors[0].Message; return; }
+        _data = r.Data;
+    }
+
+    private string TriggerLabel(AutomationTrigger t) => _data?.AutomationCatalog.FirstOrDefault(c => c.Trigger == t)?.Label ?? t.ToString();
+    private string ActionLabel(AutomationTrigger t, AutomationAction a) =>
+        _data?.AutomationCatalog.FirstOrDefault(c => c.Trigger == t)?.Actions.FirstOrDefault(x => x.Action == a)?.Label ?? a.ToString();
+
+    private static string Summary(string json)
+    {
+        try
+        {
+            var o = JsonNode.Parse(json)?.AsObject();
+            if (o is null || o.Count == 0) return "";
+            return " (" + string.Join(", ", o.Select(kv => $"{kv.Key}: {kv.Value}")) + ")";
+        }
+        catch (JsonException) { return ""; }
+    }
+
+    private static string Result(string? json)
+    {
+        if (string.IsNullOrEmpty(json)) return "";
+        try { return JsonNode.Parse(json) is JsonValue v ? v.ToString() : json; } catch (JsonException) { return json; }
+    }
+
+    private RenderFragment Field(IAutomationFieldParts f, Dictionary<string, string?> values) => __builder =>
+    {
+        <label class="cs-field">
+            @f.Label
+            @if (f.Kind == "select")
+            {
+                <select class="cs-inline-input" value="@values.GetValueOrDefault(f.Key)" @onchange="e => values[f.Key] = (string?)e.Value">
+                    <option value="">Any</option>
+                    @foreach (var o in f.Options ?? []) { <option value="@o">@o</option> }
+                </select>
+            }
+            else
+            {
+                <input class="cs-inline-input" type="@(f.Kind == "number" ? "number" : "text")" value="@values.GetValueOrDefault(f.Key)"
+                       @onchange="e => values[f.Key] = (string?)e.Value" />
+            }
+            @if (f.Help is not null) { <span class="cs-card-sub" style="font-size:11px">@f.Help</span> }
+        </label>
+    };
+
+    private void StartEdit(IAutomations_AutomationRules? r)
+    {
+        if (r is null)
+        {
+            var first = _data!.AutomationCatalog[0];
+            _edit = new RuleEdit { Trigger = first.Trigger, Action = first.Actions[0].Action };
+            return;
+        }
+        _edit = new RuleEdit
+        {
+            Id = r.Id, Name = r.Name, Trigger = r.Trigger, Action = r.Action, Enabled = r.IsEnabled, MaxRetries = r.MaxRetries,
+            Conditions = ToDict(r.ConditionsJson), Params = ToDict(r.ActionParamsJson),
+        };
+    }
+
+    private void SetTrigger(AutomationTrigger t)
+    {
+        _edit!.Trigger = t;
+        _edit.Conditions.Clear(); _edit.Params.Clear();
+        _edit.Action = Info!.Actions[0].Action;
+    }
+
+    private static Dictionary<string, string?> ToDict(string json)
+    {
+        try { return JsonNode.Parse(json)?.AsObject().ToDictionary(kv => kv.Key, kv => kv.Value?.ToString()) ?? []; }
+        catch (JsonException) { return []; }
+    }
+
+    private string ToJson(Dictionary<string, string?> values, IEnumerable<IAutomationFieldParts> fields)
+    {
+        var o = new JsonObject();
+        foreach (var f in fields)
+        {
+            var v = values.GetValueOrDefault(f.Key);
+            if (string.IsNullOrWhiteSpace(v)) continue;
+            o[f.Key] = f.Kind == "number" && double.TryParse(v, System.Globalization.CultureInfo.InvariantCulture, out var d) ? JsonValue.Create(d) : JsonValue.Create(v.Trim());
+        }
+        return o.ToJsonString();
+    }
+
+    private async Task SaveAsync()
+    {
+        var info = Info!;
+        var action = info.Actions.First(a => a.Action == _edit!.Action);
+        _saving = true;
+        var r = await Client.SaveAutomationRule.ExecuteAsync(_edit!.Id, new AutomationRuleInput
+        {
+            Name = _edit.Name.Trim(), Trigger = _edit.Trigger, Action = _edit.Action, IsEnabled = _edit.Enabled, MaxRetries = _edit.MaxRetries,
+            ConditionsJson = ToJson(_edit.Conditions, info.Conditions), ActionParamsJson = ToJson(_edit.Params, action.Params),
+        });
+        _saving = false;
+        if (r.IsErrorResult()) { Snackbar.Add(r.Errors[0].Message, Severity.Error); return; }
+        Snackbar.Add("Rule saved", Severity.Success);
+        _edit = null;
+        await LoadAsync();
+    }
+
+    private async Task DeleteAsync(Guid id)
+    {
+        var r = await Client.DeleteAutomationRule.ExecuteAsync(id);
+        if (r.IsErrorResult()) { Snackbar.Add(r.Errors[0].Message, Severity.Error); return; }
+        _edit = null;
+        await LoadAsync();
+    }
+
+    private async Task ToggleAsync(Guid id, bool enabled)
+    {
+        var r = await Client.SetAutomationRuleEnabled.ExecuteAsync(id, enabled);
+        if (r.IsErrorResult()) Snackbar.Add(r.Errors[0].Message, Severity.Error);
+        await LoadAsync();
+    }
+
+    private async Task ShowHistoryAsync()
+    {
+        _tab = "history"; _logs = null; _cursor = null;
+        await MoreAsync();
+    }
+
+    private async Task MoreAsync()
+    {
+        var r = await Client.AutomationHistory.ExecuteAsync(_cursor);
+        if (r.IsErrorResult()) { Snackbar.Add(r.Errors[0].Message, Severity.Error); return; }
+        var page = r.Data!.AutomationLogs!;
+        (_logs ??= []).AddRange(page.Nodes ?? []);
+        _cursor = page.PageInfo.HasNextPage ? page.PageInfo.EndCursor : null;
+    }
+
+    private async Task RetryAsync(Guid logId)
+    {
+        var r = await Client.RetryAutomationRun.ExecuteAsync(logId);
+        if (r.IsErrorResult()) { Snackbar.Add(r.Errors[0].Message, Severity.Error); return; }
+        Snackbar.Add("Retried", Severity.Success);
+        await ShowHistoryAsync();
+    }
+}

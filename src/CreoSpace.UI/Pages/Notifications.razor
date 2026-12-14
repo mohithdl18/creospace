@@ -1,0 +1,115 @@
+@page "/notifications"
+@inject ICreoSpaceClient Client
+@inject AppState State
+@inject RealtimeClient Realtime
+@implements IDisposable
+
+<PageHeader Title="Notifications" />
+
+<div style="display:flex;gap:10px;align-items:center;margin-bottom:14px">
+    <div class="cs-pill-group">
+        <button class="cs-pill @(_unreadOnly ? "" : "active")" @onclick="() => _unreadOnly = false">All</button>
+        <button class="cs-pill @(_unreadOnly ? "active" : "")" @onclick="() => _unreadOnly = true">Unread</button>
+    </div>
+    <div class="cs-topbar-spacer"></div>
+    <button class="cs-btn ghost" @onclick="TogglePrefsAsync"><MudIcon Icon="@Icons.Material.Outlined.Tune" Size="Size.Small" />Settings</button>
+    <button class="cs-btn ghost" disabled="@(State.UnreadNotifications == 0)" @onclick="() => MarkAsync(null)">Mark all as read</button>
+</div>
+
+@if (_prefs is not null)
+{
+    <div class="cs-card" style="margin-bottom:14px">
+        <div class="cs-card-head"><h3>Notification settings</h3><span class="cs-card-sub">Choose what reaches you in the app and on your phone.</span></div>
+        <table class="cs-table">
+            <thead><tr><th>Category</th><th>In app</th><th>Push</th></tr></thead>
+            <tbody>
+                @foreach (var p in _prefs)
+                {
+                    <tr>
+                        <td>@Format.Enum(p.Category)</td>
+                        <td><input type="checkbox" checked="@p.InApp" @onchange="e => SetPrefAsync(p.Category, (bool)e.Value!, p.Push)" aria-label="In-app @p.Category" /></td>
+                        <td><input type="checkbox" checked="@p.Push" @onchange="e => SetPrefAsync(p.Category, p.InApp, (bool)e.Value!)" aria-label="Push @p.Category" /></td>
+                    </tr>
+                }
+            </tbody>
+        </table>
+    </div>
+}
+
+@if (_error is not null) { <div class="cs-error">@_error <button class="cs-btn ghost sm" @onclick="LoadAsync">Retry</button></div> }
+else if (_items is null) { <div class="cs-skeleton" style="height:320px"></div> }
+else
+{
+    <div class="cs-card">
+        @if (!Shown.Any()) { <div class="cs-empty">You're all caught up.</div> }
+        <div class="cs-list">
+            @foreach (var n in Shown)
+            {
+                <a class="cs-list-item" href="@(n.DeepLink ?? "/notifications")" @onclick="() => MarkAsync([n.Id])">
+                    <span class="cs-li-badge @(n.ReadAtUtc is null ? "lime" : "")"><MudIcon Icon="@Icon(n.Category)" Size="Size.Small" /></span>
+                    <div class="cs-li-body">
+                        <div class="cs-li-title" style="@(n.ReadAtUtc is null ? "" : "font-weight:400")">@n.Title</div>
+                        <div class="cs-li-sub">@(n.Body is null ? "" : $"{n.Body} · ")@Format.Relative(n.CreatedAtUtc)</div>
+                    </div>
+                    @if (n.IsPriority) { <span class="cs-chip danger">Priority</span> }
+                    <span class="cs-chip cs-hide-mobile">@Format.Enum(n.Category)</span>
+                </a>
+            }
+        </div>
+    </div>
+}
+
+@code {
+    private IReadOnlyList<INotifications_Notifications_Nodes>? _items;
+    private string? _error;
+    private bool _unreadOnly;
+    private IReadOnlyList<INotificationPrefs_NotificationPreferences>? _prefs;
+
+    private async Task TogglePrefsAsync() =>
+        _prefs = _prefs is null ? (await Client.NotificationPrefs.ExecuteAsync()).Data?.NotificationPreferences ?? [] : null;
+
+    private async Task SetPrefAsync(NotificationCategory category, bool inApp, bool push)
+    {
+        await Client.SetNotificationPref.ExecuteAsync(category, inApp, push);
+        _prefs = (await Client.NotificationPrefs.ExecuteAsync()).Data?.NotificationPreferences ?? [];
+    }
+
+    private IEnumerable<INotifications_Notifications_Nodes> Shown => (_items ?? []).Where(n => !_unreadOnly || n.ReadAtUtc is null);
+
+    protected override async Task OnInitializedAsync()
+    {
+        Realtime.NotificationReceived += OnNew;
+        await LoadAsync();
+    }
+
+    private async Task LoadAsync()
+    {
+        _error = null;
+        var r = await Client.Notifications.ExecuteAsync();
+        if (r.IsErrorResult()) { _error = r.Errors[0].Message; return; }
+        _items = r.Data!.Notifications?.Nodes ?? [];
+        State.UnreadNotifications = r.Data.UnreadNotificationCount;
+        State.Notify();
+    }
+
+    private async Task MarkAsync(IReadOnlyList<Guid>? ids)
+    {
+        var r = await Client.MarkNotificationsRead.ExecuteAsync(ids);
+        if (!r.IsErrorResult()) await LoadAsync();
+    }
+
+    private static string Icon(NotificationCategory c) => c switch
+    {
+        NotificationCategory.Assignment => Icons.Material.Outlined.AssignmentInd,
+        NotificationCategory.Deadline => Icons.Material.Outlined.Alarm,
+        NotificationCategory.Schedule => Icons.Material.Outlined.Videocam,
+        NotificationCategory.Review => Icons.Material.Outlined.RateReview,
+        NotificationCategory.Mention => Icons.Material.Outlined.AlternateEmail,
+        NotificationCategory.Conflict => Icons.Material.Outlined.Warning,
+        _ => Icons.Material.Outlined.Notifications,
+    };
+
+    private void OnNew(RealtimeNotification _) => InvokeAsync(async () => { await LoadAsync(); StateHasChanged(); });
+
+    public void Dispose() => Realtime.NotificationReceived -= OnNew;
+}

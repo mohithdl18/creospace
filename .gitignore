@@ -1,0 +1,11 @@
+bin/
+obj/
+.vs/
+.idea/
+*.user
+.env
+storage/
+TestResults/
+secrets/*
+!secrets/README.md
+deploy/backups/

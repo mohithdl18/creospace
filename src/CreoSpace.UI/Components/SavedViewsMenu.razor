@@ -1,0 +1,75 @@
+@* Saved views for a screen: personal by default; managers can share with the workspace. The screen owns the JSON state. *@
+@inject ICreoSpaceClient Client
+@inject AppState State
+@inject ISnackbar Snackbar
+
+<MudMenu AnchorOrigin="Origin.BottomLeft" TransformOrigin="Origin.TopLeft" Icon="@Icons.Material.Outlined.Bookmarks" Size="Size.Small"
+         Class="cs-icon-btn" aria-label="Saved views" OpenChanged="OnOpenAsync">
+    <div style="padding:10px 12px;min-width:260px" @onclick:stopPropagation>
+        <div class="cs-card-sub" style="margin-bottom:6px">Saved views@(Active is null ? "" : $" · {Active}")</div>
+        @if (_views.Count == 0) { <div class="cs-card-sub" style="padding:6px 0">None yet.</div> }
+        @foreach (var v in _views)
+        {
+            <div style="display:flex;gap:6px;align-items:center;padding:3px 0">
+                <button class="cs-btn ghost sm" style="flex:1;justify-content:flex-start" @onclick="() => ApplyAsync(v)">
+                    @if (v.IsShared) { <MudIcon Icon="@Icons.Material.Outlined.Groups" Style="font-size:15px" /> }
+                    @v.Name
+                </button>
+                @if (v.MemberId == State.Me?.Member.Id || State.Can("ManageOrganisationSettings"))
+                {
+                    <button class="cs-icon-btn" style="width:26px;height:26px;border:0" aria-label="Delete view" @onclick="() => DeleteAsync(v.Id)"><MudIcon Icon="@Icons.Material.Outlined.Close" Style="font-size:15px" /></button>
+                }
+            </div>
+        }
+        <div style="border-top:1px solid var(--cs-border);margin-top:8px;padding-top:8px;display:flex;flex-direction:column;gap:6px">
+            <input class="cs-inline-input" placeholder="Name this view" @bind="_name" @bind:event="oninput" aria-label="View name" />
+            @if (State.Can("ManageProjects")) { <label style="display:flex;gap:6px;align-items:center;font-size:13px"><input type="checkbox" @bind="_share" />Share with workspace</label> }
+            <button class="cs-btn dark sm" disabled="@string.IsNullOrWhiteSpace(_name)" @onclick="SaveAsync">Save current view</button>
+        </div>
+    </div>
+</MudMenu>
+
+@code {
+    [Parameter, EditorRequired] public string Page { get; set; } = "";
+    [Parameter, EditorRequired] public Func<string> GetState { get; set; } = () => "{}";
+    [Parameter] public EventCallback<string> OnApply { get; set; }
+
+    private IReadOnlyList<ISavedViews_SavedViews> _views = [];
+    private string? _name;
+    private bool _share;
+    private string? Active;
+
+    private async Task OnOpenAsync(bool open)
+    {
+        if (open) await LoadAsync();
+    }
+
+    private async Task LoadAsync()
+    {
+        var r = await Client.SavedViews.ExecuteAsync(Page);
+        _views = r.Data?.SavedViews ?? [];
+    }
+
+    private async Task ApplyAsync(ISavedViews_SavedViews v)
+    {
+        Active = v.Name;
+        await OnApply.InvokeAsync(v.StateJson);
+    }
+
+    private async Task SaveAsync()
+    {
+        var r = await Client.SaveView.ExecuteAsync(null, new SavedViewInput { Page = Page, Name = _name!.Trim(), StateJson = GetState(), IsShared = _share });
+        if (r.IsErrorResult()) { Snackbar.Add(r.Errors[0].Message, Severity.Error); return; }
+        Snackbar.Add("View saved", Severity.Success);
+        Active = _name!.Trim();
+        _name = null; _share = false;
+        await LoadAsync();
+    }
+
+    private async Task DeleteAsync(Guid id)
+    {
+        var r = await Client.DeleteView.ExecuteAsync(id);
+        if (r.IsErrorResult()) { Snackbar.Add(r.Errors[0].Message, Severity.Error); return; }
+        await LoadAsync();
+    }
+}

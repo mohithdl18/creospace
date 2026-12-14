@@ -1,0 +1,46 @@
+@* Shows a freshly issued invitation link so the inviter can share it by WhatsApp, chat or any other way. *@
+@inject IJSRuntime JS
+@inject ISnackbar Snackbar
+@inject AppState State
+
+<div class="cs-card cs-invite-link" role="region" aria-label="Invitation link">
+    <div class="cs-card-head">
+        <h3>Invitation link for @Name</h3>
+        <CloseButton OnClick="OnClose" />
+    </div>
+    <p class="cs-card-sub" style="margin:0 0 10px">
+        @(Result.Emailed ? $"We also emailed it to {Result.Email}. " : "")Anyone with this link can join as <b>@Result.Email</b>, so share it only with them.
+        Valid until @Result.ExpiresAtUtc.ToLocalTime().ToString("dd MMM yyyy"). Getting a new link replaces this one.
+    </p>
+    <div style="display:flex;gap:8px;flex-wrap:wrap">
+        <input class="cs-inline-input" readonly value="@Result.Link" aria-label="Invitation link" style="flex:1 1 320px;font-family:ui-monospace,monospace;font-size:12px" />
+        <button class="cs-btn dark sm" @onclick="CopyLinkAsync"><MudIcon Icon="@Icons.Material.Outlined.ContentCopy" Size="Size.Small" />@(_copied == "link" ? "Copied" : "Copy link")</button>
+        <button class="cs-btn ghost sm" @onclick="CopyMessageAsync"><MudIcon Icon="@Icons.Material.Outlined.Notes" Size="Size.Small" />@(_copied == "msg" ? "Copied" : "Copy message")</button>
+        <a class="cs-btn lime sm" href="@WhatsApp" target="_blank" rel="noopener noreferrer"><MudIcon Icon="@Icons.Material.Outlined.Chat" Size="Size.Small" />WhatsApp</a>
+    </div>
+</div>
+
+@code {
+    [Parameter, EditorRequired] public IInviteLink Result { get; set; } = default!;
+    [Parameter] public string Name { get; set; } = "";
+    [Parameter] public EventCallback OnClose { get; set; }
+
+    private string? _copied;
+
+    private string Message =>
+        $"Hi {Name}, you're invited to join {State.Me?.OrganisationName ?? "our workspace"} on CREO SPACE. " +
+        $"Open this link to set your password (valid until {Result.ExpiresAtUtc.ToLocalTime():dd MMM}): {Result.Link}";
+
+    private string WhatsApp => "https://wa.me/?text=" + Uri.EscapeDataString(Message);
+
+    private Task CopyLinkAsync() => CopyAsync(Result.Link, "link");
+    private Task CopyMessageAsync() => CopyAsync(Message, "msg");
+
+    private async Task CopyAsync(string text, string what)
+    {
+        bool ok;
+        try { ok = await JS.InvokeAsync<bool>("creoClipboard.copy", text); } catch (JSException) { ok = false; }
+        if (ok) { _copied = what; Snackbar.Add(what == "link" ? "Link copied" : "Message copied", Severity.Success); }
+        else Snackbar.Add("Couldn't reach the clipboard. Select the link and copy it.", Severity.Warning);
+    }
+}

@@ -1,0 +1,21 @@
+@page "/tasks/{Key}"
+@page "/projects/{Key}"
+@page "/clients/{Id:guid}"
+@page "/shoots/{Id:guid}"
+@inject NavigationManager Nav
+
+@* Deep links used by notifications and search resolve to the screen that shows that record. *@
+@code {
+    [Parameter] public string? Key { get; set; }
+    [Parameter] public Guid? Id { get; set; }
+
+    protected override void OnParametersSet()
+    {
+        var path = new Uri(Nav.Uri).AbsolutePath;
+        var target = path.StartsWith("/tasks/") ? $"/board?task={Uri.EscapeDataString(Key ?? "")}"
+                   : path.StartsWith("/projects/") ? $"/board?project={Uri.EscapeDataString(Key ?? "")}"
+                   : path.StartsWith("/clients/") ? "/clients"
+                   : "/shoots";
+        Nav.NavigateTo(target, replace: true);
+    }
+}

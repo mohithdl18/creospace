@@ -1,0 +1,219 @@
+@page "/settings"
+@inject ICreoSpaceClient Client
+@inject AppState State
+@inject ISnackbar Snackbar
+
+<PageHeader Title="Settings" Crumb="Workflows & task types" />
+
+@if (!State.Can("ManageWorkflows"))
+{
+    <div class="cs-card"><div class="cs-empty">Only workspace owners can change workflows and task types.</div></div>
+}
+else if (_error is not null) { <div class="cs-error">@_error <button class="cs-btn ghost sm" @onclick="LoadAsync">Retry</button></div> }
+else if (_data is null) { <div class="cs-skeleton" style="height:420px"></div> }
+else
+{
+    <div class="cs-bento">
+        <section class="cs-card span-8">
+            <div class="cs-card-head">
+                <h3>Workflows</h3>
+                <button class="cs-btn dark sm" @onclick="() => _newWf = new()"><MudIcon Icon="@Icons.Material.Filled.Add" Size="Size.Small" />New workflow</button>
+            </div>
+
+            @if (_newWf is not null)
+            {
+                <div style="display:flex;gap:8px;flex-wrap:wrap;margin-bottom:14px;padding:12px;border:1px solid var(--cs-border);border-radius:14px">
+                    <input class="cs-inline-input" placeholder="Name (e.g. Social media)" @bind="_newWf.Name" @bind:event="oninput" />
+                    <input class="cs-inline-input" placeholder="Department" @bind="_newWf.Department" />
+                    <select class="cs-inline-input" style="flex:0 0 190px" @bind="_newWf.Template">
+                        <option value="blank">Start simple (3 stages)</option>
+                        <option value="production">Video production</option>
+                        <option value="postproduction">Post-production</option>
+                        <option value="design">Graphic design</option>
+                    </select>
+                    <button class="cs-btn ghost sm" @onclick="() => _newWf = null">Cancel</button>
+                    <button class="cs-btn dark sm" disabled="@string.IsNullOrWhiteSpace(_newWf.Name)" @onclick="CreateWorkflowAsync">Create</button>
+                </div>
+            }
+
+            <div class="cs-pill-group" style="flex-wrap:wrap;margin-bottom:14px">
+                @foreach (var w in _data.Workflows)
+                {
+                    <button class="cs-pill @(w.Id == _selected ? "active" : "")" @onclick="() => _selected = w.Id">@w.Name@(w.IsDefault ? " ★" : "")</button>
+                }
+            </div>
+
+            @if (Selected is { } wf)
+            {
+                <div style="display:flex;gap:8px;align-items:center;margin-bottom:10px;flex-wrap:wrap">
+                    <span class="cs-card-sub" style="flex:1">@(wf.Department ?? "No department") · @wf.Stages.Count stages@(wf.IsDefault ? " · default for new projects" : "")</span>
+                    @if (!wf.IsDefault) { <button class="cs-btn ghost sm" @onclick="() => MakeDefaultAsync(wf)">Make default</button> }
+                </div>
+                <table class="cs-table">
+                    <thead><tr><th style="width:56px">Order</th><th>Stage</th><th>Category</th><th style="width:80px">WIP</th><th>Creative team can move in</th><th>Approval</th><th></th></tr></thead>
+                    <tbody>
+                        @foreach (var (s, i) in wf.Stages.OrderBy(s => s.Order).Select((s, i) => (s, i)))
+                        {
+                            var e = Edit(s);
+                            <tr>
+                                <td>
+                                    <button class="cs-icon-btn" style="width:26px;height:26px;border:0" disabled="@(i == 0)" @onclick="() => MoveStageAsync(wf, s.Id, -1)" aria-label="Move up"><MudIcon Icon="@Icons.Material.Outlined.KeyboardArrowUp" Style="font-size:16px" /></button>
+                                    <button class="cs-icon-btn" style="width:26px;height:26px;border:0" disabled="@(i == wf.Stages.Count - 1)" @onclick="() => MoveStageAsync(wf, s.Id, 1)" aria-label="Move down"><MudIcon Icon="@Icons.Material.Outlined.KeyboardArrowDown" Style="font-size:16px" /></button>
+                                </td>
+                                <td><input class="cs-inline-input" @bind="e.Name" /></td>
+                                <td><select class="cs-inline-input" style="min-width:140px" @bind="e.Category">@foreach (var c in Enum.GetValues<StageCategory>()) { <option value="@c">@Format.Enum(c)</option> }</select></td>
+                                <td><input class="cs-inline-input" type="number" min="1" placeholder="–" @bind="e.Wip" /></td>
+                                <td><input type="checkbox" @bind="e.Exec" disabled="@e.Approval" /></td>
+                                <td><input type="checkbox" @bind="e.Approval" @bind:after="() => { if (e.Approval) e.Exec = false; }" /></td>
+                                <td style="white-space:nowrap">
+                                    @if (e.Dirty(s)) { <button class="cs-btn dark sm" @onclick="() => SaveStageAsync(s.Id, e)">Save</button> }
+                                    <button class="cs-btn ghost sm" @onclick="() => _deleting = s.Id">Delete</button>
+                                </td>
+                            </tr>
+                            @if (_deleting == s.Id)
+                            {
+                                <tr><td colspan="7" style="background:#FFFBEB">
+                                    <div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap">
+                                        <span style="font-size:.8125rem">Delete "@s.Name"? Any tasks in it move to:</span>
+                                        <select class="cs-inline-input" style="flex:0 0 200px" @bind="_moveTo">
+                                            @foreach (var o in wf.Stages.Where(o => o.Id != s.Id).OrderBy(o => o.Order)) { <option value="@o.Id">@o.Name</option> }
+                                        </select>
+                                        <button class="cs-btn ghost sm" @onclick="() => _deleting = null">Cancel</button>
+                                        <button class="cs-btn dark sm" @onclick="() => DeleteStageAsync(wf, s.Id)">Delete stage</button>
+                                    </div>
+                                </td></tr>
+                            }
+                        }
+                    </tbody>
+                </table>
+                <div style="display:flex;gap:8px;margin-top:12px">
+                    <input class="cs-inline-input" placeholder="New stage name" @bind="_newStage" @bind:event="oninput" />
+                    <select class="cs-inline-input" style="flex:0 0 160px" @bind="_newStageCategory">@foreach (var c in Enum.GetValues<StageCategory>()) { <option value="@c">@Format.Enum(c)</option> }</select>
+                    <button class="cs-btn dark sm" disabled="@string.IsNullOrWhiteSpace(_newStage)" @onclick="() => AddStageAsync(wf.Id)">Add stage</button>
+                </div>
+                <div class="cs-card-sub" style="margin-top:10px">Reports and the dashboard use the <b>category</b>, so renaming stages is safe. Approval stages can only be entered by people with approval rights.</div>
+            }
+        </section>
+
+        <section class="cs-card span-4">
+            <div class="cs-card-head"><h3>Task types</h3></div>
+            <div class="cs-list">
+                @foreach (var t in _data.TaskTypes)
+                {
+                    <div class="cs-list-item" style="padding:6px 0">
+                        @if (_renaming == t.Id)
+                        {
+                            <input class="cs-inline-input" @bind="_typeName" @bind:event="oninput" />
+                            <button class="cs-btn dark sm" @onclick="() => SaveTypeAsync(t.Id)">Save</button>
+                        }
+                        else
+                        {
+                            <span class="cs-li-body cs-li-title" style="font-weight:400">@t.Name</span>
+                            @if (t.IsSystem) { <span class="cs-chip">Built-in</span> }
+                            <button class="cs-btn ghost sm" @onclick="() => { _renaming = t.Id; _typeName = t.Name; }">Rename</button>
+                            @if (!t.IsSystem) { <button class="cs-btn ghost sm" @onclick="() => DeleteTypeAsync(t.Id)">Delete</button> }
+                        }
+                    </div>
+                }
+            </div>
+            <div style="display:flex;gap:6px;margin-top:10px">
+                <input class="cs-inline-input" placeholder="e.g. Podcast edit" @bind="_newType" @bind:event="oninput" />
+                <button class="cs-btn dark sm" disabled="@string.IsNullOrWhiteSpace(_newType)" @onclick="() => SaveTypeAsync(null)">Add</button>
+            </div>
+        </section>
+    </div>
+}
+
+@code {
+    private sealed class NewWorkflow { public string Name { get; set; } = ""; public string? Department { get; set; } public string Template { get; set; } = "blank"; }
+
+    private sealed class StageEdit
+    {
+        public string Name { get; set; } = "";
+        public StageCategory Category { get; set; }
+        public int? Wip { get; set; }
+        public bool Exec { get; set; }
+        public bool Approval { get; set; }
+        public bool Dirty(IWorkflowSettings_Workflows_Stages s) =>
+            Name != s.Name || Category != s.Category || Wip != s.WipLimit || Exec != s.ExecutionTeamCanEnter || Approval != s.IsApprovalStage;
+    }
+
+    private IWorkflowSettingsResult? _data;
+    private readonly Dictionary<Guid, StageEdit> _edits = [];
+    private Guid? _selected, _deleting, _renaming;
+    private NewWorkflow? _newWf;
+    private string? _error, _newStage, _newType, _typeName, _moveTo;
+    private StageCategory _newStageCategory = StageCategory.InProgress;
+
+    private IWorkflowSettings_Workflows? Selected => _data?.Workflows.FirstOrDefault(w => w.Id == _selected);
+
+    private StageEdit Edit(IWorkflowSettings_Workflows_Stages s)
+    {
+        if (!_edits.TryGetValue(s.Id, out var e))
+            _edits[s.Id] = e = new StageEdit { Name = s.Name, Category = s.Category, Wip = s.WipLimit, Exec = s.ExecutionTeamCanEnter, Approval = s.IsApprovalStage };
+        return e;
+    }
+
+    protected override Task OnInitializedAsync() => State.Can("ManageWorkflows") ? LoadAsync() : Task.CompletedTask;
+
+    private async Task LoadAsync()
+    {
+        _error = null;
+        var r = await Client.WorkflowSettings.ExecuteAsync();
+        if (r.IsErrorResult()) { _error = r.Errors[0].Message; return; }
+        _data = r.Data;
+        _edits.Clear();
+        _selected ??= _data!.Workflows.FirstOrDefault(w => w.IsDefault)?.Id ?? _data.Workflows.FirstOrDefault()?.Id;
+    }
+
+    private async Task<bool> Run(IOperationResult r, string? ok = null)
+    {
+        if (r.Errors.Count > 0) { Snackbar.Add(r.Errors[0].Message, Severity.Error); return false; }
+        if (ok is not null) Snackbar.Add(ok, Severity.Success);
+        await LoadAsync();
+        return true;
+    }
+
+    private async Task CreateWorkflowAsync()
+    {
+        var r = await Client.CreateWorkflow.ExecuteAsync(_newWf!.Name.Trim(), _newWf.Department, _newWf.Template);
+        if (await Run(r, "Workflow created")) { _selected = r.Data?.CreateWorkflow.Id; _newWf = null; }
+    }
+
+    private async Task MakeDefaultAsync(IWorkflowSettings_Workflows wf) =>
+        await Run(await Client.UpdateWorkflow.ExecuteAsync(wf.Id, wf.Name, wf.Department, true), $"{wf.Name} is now the default");
+
+    private async Task SaveStageAsync(Guid id, StageEdit e) =>
+        await Run(await Client.UpdateWorkflowStage.ExecuteAsync(id, new StageInput
+        {
+            Name = e.Name, Category = e.Category, WipLimit = e.Wip, ExecutionTeamCanEnter = e.Exec && !e.Approval, IsApprovalStage = e.Approval,
+        }), "Stage saved");
+
+    private async Task AddStageAsync(Guid workflowId)
+    {
+        var r = await Client.AddWorkflowStage.ExecuteAsync(workflowId, new StageInput { Name = _newStage!.Trim(), Category = _newStageCategory, ExecutionTeamCanEnter = _newStageCategory != StageCategory.Done });
+        if (await Run(r, "Stage added")) _newStage = null;
+    }
+
+    private async Task MoveStageAsync(IWorkflowSettings_Workflows wf, Guid stageId, int delta)
+    {
+        var ids = wf.Stages.OrderBy(s => s.Order).Select(s => s.Id).ToList();
+        var i = ids.IndexOf(stageId);
+        (ids[i], ids[i + delta]) = (ids[i + delta], ids[i]);
+        await Run(await Client.ReorderWorkflowStages.ExecuteAsync(wf.Id, ids));
+    }
+
+    private async Task DeleteStageAsync(IWorkflowSettings_Workflows wf, Guid stageId)
+    {
+        var target = Guid.TryParse(_moveTo, out var t) ? t : wf.Stages.Where(s => s.Id != stageId).OrderBy(s => s.Order).Select(s => (Guid?)s.Id).FirstOrDefault();
+        if (await Run(await Client.DeleteWorkflowStage.ExecuteAsync(stageId, target), "Stage deleted")) { _deleting = null; _moveTo = null; }
+    }
+
+    private async Task SaveTypeAsync(Guid? id)
+    {
+        var name = id is null ? _newType : _typeName;
+        if (await Run(await Client.SaveTaskType.ExecuteAsync(id, name!.Trim()), id is null ? "Task type added" : "Renamed")) { _newType = null; _renaming = null; }
+    }
+
+    private async Task DeleteTypeAsync(Guid id) => await Run(await Client.DeleteTaskType.ExecuteAsync(id), "Task type deleted");
+}

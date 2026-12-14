@@ -1,0 +1,10 @@
+query Clients($search: String) {
+  clients(first: 100, search: $search) {
+    totalCount
+    nodes { id code businessName industry status primaryContactName email phone accountManager { displayName } }
+  }
+}
+
+mutation CreateClient($input: ClientInput!) {
+  createClient(input: $input) { id code }
+}
