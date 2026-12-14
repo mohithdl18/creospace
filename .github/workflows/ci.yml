@@ -54,5 +54,5 @@ jobs:
         with:
           global-json-file: global.json
       - run: dotnet workload install maui
-      - run: dotnet build src/CreoSpace.App -f net10.0-maccatalyst -c Release
-      - run: dotnet build src/CreoSpace.App -f net10.0-ios -c Release -p:RuntimeIdentifier=ios-arm64 -p:EnableCodeSigning=false
+      - run: dotnet build src/CreoSpace.App -f net10.0-maccatalyst -c Release -p:CreoTarget=net10.0-maccatalyst -p:CreoApiUrl=https://ci.example.invalid
+      - run: dotnet build src/CreoSpace.App -f net10.0-ios -c Release -p:CreoTarget=net10.0-ios -p:CreoApiUrl=https://ci.example.invalid -p:RuntimeIdentifier=ios-arm64 -p:EnableCodeSigning=false

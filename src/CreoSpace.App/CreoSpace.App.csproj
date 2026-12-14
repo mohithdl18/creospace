@@ -4,6 +4,8 @@
     <TargetFramework></TargetFramework>
     <TargetFrameworks>net10.0-android;net10.0-ios;net10.0-maccatalyst</TargetFrameworks>
     <TargetFrameworks Condition="$([MSBuild]::IsOSPlatform('windows'))">$(TargetFrameworks);net10.0-windows10.0.19041.0</TargetFrameworks>
+    <!-- CI builds one platform per job: -p:CreoTarget=net10.0-android (or the Windows TFM) so restore doesn't need every platform's workload. -->
+    <TargetFrameworks Condition="'$(CreoTarget)' != ''">$(CreoTarget)</TargetFrameworks>
     <OutputType>Exe</OutputType>
     <RootNamespace>CreoSpace.App</RootNamespace>
     <UseMaui>true</UseMaui>

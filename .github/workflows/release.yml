@@ -51,7 +51,7 @@ jobs:
       - run: dotnet workload install maui-windows
       - name: Publish (self-contained, no install of .NET needed on the PC)
         run: >
-          dotnet publish src/CreoSpace.App -f net10.0-windows10.0.19041.0 -c Release
+          dotnet publish src/CreoSpace.App -f net10.0-windows10.0.19041.0 -c Release -p:CreoTarget=net10.0-windows10.0.19041.0
           -p:WindowsPackageType=None -p:RuntimeIdentifierOverride=win-x64 -p:SelfContained=true -p:WindowsAppSDKSelfContained=true
           -p:ApplicationDisplayVersion=${{ env.VERSION }} -p:ApplicationVersion=${{ env.VERSION_CODE }} -p:CreoApiUrl=${{ env.API_URL }}
           -o publish
@@ -104,7 +104,7 @@ jobs:
           STORE_PASS: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
           KEY_PASS: ${{ secrets.ANDROID_KEY_PASSWORD }}
         run: >
-          dotnet publish src/CreoSpace.App -f net10.0-android -c Release -p:AndroidPackageFormats=apk
+          dotnet publish src/CreoSpace.App -f net10.0-android -c Release -p:CreoTarget=net10.0-android -p:AndroidPackageFormats=apk
           -p:AndroidKeyStore=true -p:AndroidSigningKeyStore="$RUNNER_TEMP/creospace.keystore"
           -p:AndroidSigningKeyAlias=${{ secrets.ANDROID_KEY_ALIAS }}
           -p:AndroidSigningStorePass=env:STORE_PASS -p:AndroidSigningKeyPass=env:KEY_PASS
