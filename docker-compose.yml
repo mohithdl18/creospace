@@ -72,6 +72,8 @@ services:
     profiles: ["ngrok"]
     restart: unless-stopped
     command: ["http", "http://api:8080", "--url", "${APP_PUBLIC_URL}", "--log", "stdout"]
+    # Public DNS, so a flaky router or ISP DNS doesn't stop ngrok reconnecting after a network blip.
+    dns: [1.1.1.1, 8.8.8.8]
     environment:
       NGROK_AUTHTOKEN: ${NGROK_AUTHTOKEN:-}
     depends_on:
