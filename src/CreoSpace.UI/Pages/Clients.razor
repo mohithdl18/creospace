@@ -2,6 +2,8 @@
 @inject ICreoSpaceClient Client
 @inject AppState State
 @inject ISnackbar Snackbar
+@inject IDialogService Dialogs
+@inject NavigationManager Nav
 
 <PageHeader Title="Clients" />
 
@@ -31,6 +33,10 @@
             <label class="cs-field">Brand guidelines link<input type="url" @bind="_new.BrandGuidelinesUrl" /></label>
         </div>
         <label class="cs-field" style="margin-top:12px">Internal notes<textarea @bind="_new.InternalNotes"></textarea></label>
+        @if (State.Can("CreateProjects"))
+        {
+            <label class="cs-switch" style="margin-top:12px"><input type="checkbox" @bind="_withProject" /> Also create a project for this client, so you can add tasks and shoots right away</label>
+        }
         @if (_formError is not null) { <div class="cs-error" style="margin-top:12px">@_formError</div> }
         <div style="display:flex;gap:8px;justify-content:flex-end;margin-top:14px">
             <button class="cs-btn ghost" @onclick="() => _adding = false">Cancel</button>
@@ -64,6 +70,18 @@ else
                 {
                     <div class="cs-card-sub" style="margin-top:10px">@c.Email @(c.Phone is null ? "" : $" · {c.Phone}")</div>
                 }
+                <div class="cs-card-actions">
+                    <span class="cs-card-sub">@ProjectLabel(c.Id)</span>
+                    <div class="cs-topbar-spacer"></div>
+                    @if (State.Can("CreateProjects"))
+                    {
+                        <button class="cs-btn ghost sm" @onclick="@(() => Nav.NavigateTo($"/projects?client={c.Id}"))"><MudIcon Icon="@Icons.Material.Filled.Add" Size="Size.Small" />Project</button>
+                    }
+                    @if (State.Can("CreateTasks"))
+                    {
+                        <button class="cs-btn dark sm" @onclick="() => NewTaskAsync(c.Id)"><MudIcon Icon="@Icons.Material.Filled.Add" Size="Size.Small" />Task</button>
+                    }
+                </div>
             </div>
         }
     </div>
@@ -73,7 +91,8 @@ else
     private IReadOnlyList<IClients_Clients_Nodes>? _clients;
     private int? _total;
     private string? _search, _error, _formError;
-    private bool _adding, _saving;
+    private bool _adding, _saving, _withProject = true;
+    private Dictionary<Guid, int> _projectCounts = [];
     private ClientInput _new = NewInput();
 
     private static ClientInput NewInput() => new() { BusinessName = "" };
@@ -87,6 +106,22 @@ else
         if (r.IsErrorResult()) { _error = r.Errors[0].Message; return; }
         _clients = r.Data!.Clients?.Nodes ?? [];
         _total = r.Data.Clients?.TotalCount;
+        _projectCounts = (r.Data.Projects?.Nodes ?? []).Where(p => p.ClientId is not null)
+            .GroupBy(p => p.ClientId!.Value).ToDictionary(g => g.Key, g => g.Count());
+    }
+
+    private string ProjectLabel(Guid clientId) => _projectCounts.GetValueOrDefault(clientId) switch
+    {
+        0 => "No projects yet",
+        1 => "1 project",
+        var n => $"{n} projects",
+    };
+
+    private async Task NewTaskAsync(Guid clientId)
+    {
+        var dialog = await Dialogs.ShowAsync<CreateTaskDialog>("New task", new DialogParameters<CreateTaskDialog> { { x => x.ClientId, clientId } });
+        var result = await dialog.Result;
+        if (result is { Canceled: false }) await LoadAsync(); // a project may have been created on the way
     }
 
     private async Task CreateAsync()
@@ -95,7 +130,14 @@ else
         var r = await Client.CreateClient.ExecuteAsync(_new);
         _saving = false;
         if (r.IsErrorResult()) { _formError = r.Errors[0].Message; return; }
-        Snackbar.Add($"Client {r.Data!.CreateClient.Code} created", Severity.Success);
+        var created = r.Data!.CreateClient;
+        if (_withProject && State.Can("CreateProjects"))
+        {
+            var p = await Client.CreateProject.ExecuteAsync(new ProjectInput { Name = _new.BusinessName.Trim(), Key = "", ClientId = created.Id });
+            if (p.IsErrorResult()) Snackbar.Add($"Client {created.Code} created, but its project wasn't: {p.Errors[0].Message}", Severity.Warning);
+            else Snackbar.Add($"Client {created.Code} created with project {p.Data!.CreateProject.Key}", Severity.Success);
+        }
+        else Snackbar.Add($"Client {created.Code} created", Severity.Success);
         _new = NewInput();
         _adding = false;
         await LoadAsync();

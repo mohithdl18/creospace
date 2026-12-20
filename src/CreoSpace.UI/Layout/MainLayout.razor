@@ -20,40 +20,35 @@ else if (!Session.IsSignedIn)
 else
 {
     <div class="cs-shell">
-        <nav class="cs-rail @(_expanded ? "expanded" : "")" aria-label="Main navigation">
-            <a class="cs-logo" href="/" title="CREO SPACE">
-                <span class="cs-logo-mark"></span>
-                <span class="cs-logo-text cs-nav-label">CREO <b>SPACE</b></span>
-            </a>
+        <nav class="cs-rail @(_compact ? "" : "expanded")" aria-label="Main navigation">
+            <div class="cs-rail-head">
+                <a class="cs-logo" href="/" title="CREO SPACE">
+                    <span class="cs-logo-mark"></span>
+                    <span class="cs-logo-text cs-nav-label">CREO <b>SPACE</b></span>
+                </a>
+                <button class="cs-rail-toggle" @onclick="() => _compact = !_compact" title="@(_compact ? "Show labels" : "Icons only")" aria-label="@(_compact ? "Expand navigation" : "Collapse navigation")" aria-expanded="@(!_compact)">
+                    <MudIcon Icon="@(_compact ? Icons.Material.Outlined.KeyboardDoubleArrowRight : Icons.Material.Outlined.KeyboardDoubleArrowLeft)" Size="Size.Small" />
+                </button>
+            </div>
             <div class="cs-rail-scroll">
-                @foreach (var item in VisibleNav.Where(n => n.Group == NavGroup.Main)) { @NavEntry(item) }
-                @foreach (var (group, title, icon) in Sections)
+                @foreach (var group in Groups)
                 {
                     var items = VisibleNav.Where(n => n.Group == group).ToList();
                     if (items.Count == 0) continue;
-                    var open = IsOpen(group, items);
-                    <button class="cs-nav-item cs-nav-section @(open ? "open" : "")" aria-expanded="@open" title="@title" @onclick="() => Toggle(group, items)">
-                        <MudIcon Icon="@icon" />
-                        <span class="cs-nav-label">@title</span>
-                        <MudIcon Class="cs-nav-chevron" Icon="@(open ? Icons.Material.Outlined.ExpandLess : Icons.Material.Outlined.ExpandMore)" />
-                    </button>
-                    @if (open)
+                    if (group == NavGroup.Admin)
                     {
-                        <div class="cs-nav-group">
-                            @foreach (var item in items) { @NavEntry(item) }
-                        </div>
+                        var open = _adminOpen ?? items.Any(i => IsCurrent(i.Href));
+                        <button class="cs-nav-heading cs-nav-heading-btn" aria-expanded="@open" @onclick="() => _adminOpen = !open">
+                            <span>@GroupTitle(group)</span>
+                            <MudIcon Class="cs-nav-chevron" Icon="@(open ? Icons.Material.Outlined.ExpandLess : Icons.Material.Outlined.ExpandMore)" Size="Size.Small" />
+                        </button>
+                        // Closed: hidden only while labels show; the icon rail always lists them.
+                        @foreach (var item in items) { <div class="@(open ? "" : "cs-nav-closed")">@NavEntry(item)</div> }
+                        continue;
                     }
+                    <div class="cs-nav-heading" role="presentation"><span>@GroupTitle(group)</span></div>
+                    @foreach (var item in items) { @NavEntry(item) }
                 }
-            </div>
-            <div class="cs-rail-foot">
-                <button class="cs-nav-item" @onclick="() => _expanded = !_expanded" title="@(_expanded ? "Collapse" : "Expand") navigation" aria-expanded="@_expanded">
-                    <MudIcon Icon="@(_expanded ? Icons.Material.Outlined.KeyboardDoubleArrowLeft : Icons.Material.Outlined.KeyboardDoubleArrowRight)" />
-                    <span class="cs-nav-label">Collapse</span>
-                </button>
-                <button class="cs-nav-item" @onclick="SignOutAsync" title="Sign out">
-                    <MudIcon Icon="@Icons.Material.Outlined.Logout" />
-                    <span class="cs-nav-label">Sign out</span>
-                </button>
             </div>
         </nav>
 
@@ -141,63 +136,54 @@ else
 
 @code {
     private bool _ready;
-    private bool _expanded;
+    private bool _compact;
+    private bool? _adminOpen; // null = open only while you are on an admin screen
     private PageTitleState PageTitle { get; } = new();
 
-    public enum NavGroup { Main, Additional, Admin }
+    public enum NavGroup { Work, Production, Team, Admin }
 
-    public sealed record NavItem(string Label, string Href, string Icon, string? Permission, NavGroup Group = NavGroup.Main);
+    public static readonly NavGroup[] Groups = [NavGroup.Work, NavGroup.Production, NavGroup.Team, NavGroup.Admin];
+
+    public static string GroupTitle(NavGroup g) => g switch
+    {
+        NavGroup.Work => "Work",
+        NavGroup.Production => "Clients & production",
+        NavGroup.Team => "Team",
+        _ => "Admin",
+    };
+
+    public sealed record NavItem(string Label, string Href, string Icon, string? Permission, NavGroup Group);
 
     /// <summary>
-    /// Navigation adapts to the account tier (§6). Only screens that are built and wired to the API appear here;
-    /// the rest of the spec's navigation is listed in HANDOVER.md and is not shown as dead links.
-    /// The AI assistant slot is reserved in this list but intentionally absent (§24).
+    /// Navigation adapts to the account tier (§6). Only screens that are built and wired to the API appear here.
+    /// Notifications live on the bell in the top bar (and the Alerts tab on phones), so they are not repeated here.
     /// </summary>
     private static readonly (string Key, string What)[] Shortcuts = [("Ctrl/⌘ K", "Search"), ("/", "Search"), ("N", "New task"), ("?", "Show / hide this list"), ("Esc", "Close search")];
 
-    /// <summary>Everyday screens first; less frequent ones sit in collapsible sections so the rail stays short.</summary>
     public static readonly NavItem[] AllNav =
     [
-        new("Overview", "/", Icons.Material.Outlined.SpaceDashboard, null),
-        new("My Tasks", "/my-tasks", Icons.Material.Outlined.TaskAlt, null),
-        new("Kanban Board", "/board", Icons.Material.Outlined.ViewKanban, null),
-        new("Projects", "/projects", Icons.Material.Outlined.FolderOpen, null),
-        new("Clients", "/clients", Icons.Material.Outlined.Storefront, null),
-        new("Calendar", "/calendar", Icons.Material.Outlined.CalendarMonth, null),
-        new("Shoot Schedule", "/shoots", Icons.Material.Outlined.Videocam, null),
-        new("Reviews", "/reviews", Icons.Material.Outlined.RateReview, null),
+        new("Overview", "/", Icons.Material.Outlined.SpaceDashboard, null, NavGroup.Work),
+        new("My Tasks", "/my-tasks", Icons.Material.Outlined.TaskAlt, null, NavGroup.Work),
+        new("Board", "/board", Icons.Material.Outlined.ViewKanban, null, NavGroup.Work),
+        new("Backlog & Sprints", "/backlog", Icons.Material.Outlined.ViewList, null, NavGroup.Work),
+        new("Calendar", "/calendar", Icons.Material.Outlined.CalendarMonth, null, NavGroup.Work),
 
-        new("Backlog & Sprints", "/backlog", Icons.Material.Outlined.ViewList, null, NavGroup.Additional),
-        new("Editor Schedule", "/editing", Icons.Material.Outlined.Movie, null, NavGroup.Additional),
-        new("Files & Assets", "/files", Icons.Material.Outlined.Folder, null, NavGroup.Additional),
-        new("Workload", "/workload", Icons.Material.Outlined.Speed, "ViewWorkload", NavGroup.Additional),
-        new("Reports", "/reports", Icons.Material.Outlined.Insights, "ViewReports", NavGroup.Additional),
-        new("Team", "/team", Icons.Material.Outlined.Groups, null, NavGroup.Additional),
-        new("Equipment", "/equipment", Icons.Material.Outlined.CameraAlt, "ManageShoots", NavGroup.Additional),
-        new("Notifications", "/notifications", Icons.Material.Outlined.Notifications, null, NavGroup.Additional),
+        new("Clients", "/clients", Icons.Material.Outlined.Storefront, null, NavGroup.Production),
+        new("Projects", "/projects", Icons.Material.Outlined.FolderOpen, null, NavGroup.Production),
+        new("Shoots", "/shoots", Icons.Material.Outlined.Videocam, null, NavGroup.Production),
+        new("Editing", "/editing", Icons.Material.Outlined.Movie, null, NavGroup.Production),
+        new("Reviews", "/reviews", Icons.Material.Outlined.RateReview, null, NavGroup.Production),
+        new("Files", "/files", Icons.Material.Outlined.Folder, null, NavGroup.Production),
+
+        new("Team", "/team", Icons.Material.Outlined.Groups, null, NavGroup.Team),
+        new("Workload", "/workload", Icons.Material.Outlined.Speed, "ViewWorkload", NavGroup.Team),
+        new("Equipment", "/equipment", Icons.Material.Outlined.CameraAlt, "ManageShoots", NavGroup.Team),
+        new("Reports", "/reports", Icons.Material.Outlined.Insights, "ViewReports", NavGroup.Team),
 
         new("Automations", "/automations", Icons.Material.Outlined.Bolt, "ManageAutomations", NavGroup.Admin),
         new("Workspace", "/workspace", Icons.Material.Outlined.Business, "ManageOrganisationSettings", NavGroup.Admin),
         new("Settings", "/settings", Icons.Material.Outlined.Settings, "ManageWorkflows", NavGroup.Admin),
     ];
-
-    private static readonly (NavGroup Group, string Title, string Icon)[] Sections =
-    [
-        (NavGroup.Additional, "Additional", Icons.Material.Outlined.Apps),
-        (NavGroup.Admin, "Admin", Icons.Material.Outlined.AdminPanelSettings),
-    ];
-
-    // null = follow the current page (open when you're on one of its screens); true/false = the person's choice.
-    private readonly Dictionary<NavGroup, bool> _sectionOpen = [];
-
-    private bool IsOpen(NavGroup group, List<NavItem> items) =>
-        _sectionOpen.TryGetValue(group, out var open) ? open : items.Any(i => IsCurrent(i.Href));
-
-    private void Toggle(NavGroup group, List<NavItem> items)
-    {
-        _sectionOpen[group] = !IsOpen(group, items);
-        if (!_expanded && _sectionOpen[group]) _expanded = true; // show labels when opening a section from the icon rail
-    }
 
     private bool IsCurrent(string href)
     {

@@ -1,4 +1,5 @@
 @inject ICreoSpaceClient Client
+@inject AppState State
 @inject ISnackbar Snackbar
 
 <MudDialog>
@@ -7,13 +8,41 @@
         else
         {
             <div style="display:flex;flex-direction:column;gap:12px">
-                <label class="cs-field">Project
-                    <select @bind="_projectId">
-                        <option value="">Choose a project…</option>
-                        @foreach (var p in _projects) { <option value="@p.Id">@p.Key · @p.Name</option> }
-                    </select>
-                </label>
-                <label class="cs-field">Title<input @bind="_title" @bind:event="oninput" maxlength="300" placeholder="e.g. Diwali reel – edit 9:16 cut" /></label>
+                <div style="display:grid;grid-template-columns:1fr 1fr;gap:12px">
+                    <label class="cs-field">Client
+                        <select value="@_clientKey" @onchange="OnClientChanged">
+                            <option value="">All clients</option>
+                            <option value="@Internal">Internal (no client)</option>
+                            @foreach (var c in _clients) { <option value="@c.Id">@c.BusinessName</option> }
+                        </select>
+                    </label>
+                    <label class="cs-field">Project *
+                        <select value="@(_projectId?.ToString() ?? "")" @onchange="OnProjectChanged" disabled="@(ShownProjects.Count == 0)">
+                            <option value="">@(ShownProjects.Count == 0 ? "No projects yet" : "Choose a project…")</option>
+                            @foreach (var p in ShownProjects) { <option value="@p.Id">@p.Key · @p.Name</option> }
+                        </select>
+                    </label>
+                </div>
+
+                @if (SelectedClient is { } sc && ShownProjects.Count == 0)
+                {
+                    <div class="cs-inline-note">
+                        @if (State.Can("CreateProjects"))
+                        {
+                            <div><b>@sc.BusinessName</b> has no project yet. Tasks live inside a project, so create one now:</div>
+                            <div style="display:flex;gap:8px;margin-top:8px">
+                                <input class="cs-input" @bind="_newProjectName" @bind:event="oninput" maxlength="200" aria-label="New project name" />
+                                <button class="cs-btn dark" disabled="@(_busy || string.IsNullOrWhiteSpace(_newProjectName))" @onclick="CreateProjectAsync">Create project</button>
+                            </div>
+                        }
+                        else
+                        {
+                            <div><b>@sc.BusinessName</b> has no project yet. Ask a manager to create one; tasks live inside a project.</div>
+                        }
+                    </div>
+                }
+
+                <label class="cs-field">Title *<input @bind="_title" @bind:event="oninput" maxlength="300" placeholder="e.g. Diwali reel – edit 9:16 cut" /></label>
                 <label class="cs-field">Description<textarea @bind="_description"></textarea></label>
                 <div style="display:grid;grid-template-columns:1fr 1fr;gap:12px">
                     <label class="cs-field">Assignee
@@ -41,26 +70,84 @@
 </MudDialog>
 
 @code {
+    private const string Internal = "internal";
+
     [CascadingParameter] private IMudDialogInstance Dialog { get; set; } = default!;
     [Parameter] public Guid? ProjectId { get; set; }
+    /// <summary>Opened from a client card: start with that client chosen.</summary>
+    [Parameter] public Guid? ClientId { get; set; }
 
-    private IReadOnlyList<ISchedulingLookups_Projects_Nodes>? _projects;
+    private List<ISchedulingLookups_Projects_Nodes>? _projects;
+    private IReadOnlyList<ISchedulingLookups_Clients_Nodes> _clients = [];
     private IReadOnlyList<ISchedulingLookups_Members_Nodes> _members = [];
+    private string _clientKey = "";
     private Guid? _projectId, _assigneeId;
-    private string _title = "";
+    private string _title = "", _newProjectName = "";
     private string? _description, _error;
     private Priority _priority = Priority.Medium;
     private DateTime? _due;
     private decimal? _estimate;
     private bool _busy;
 
+    private ISchedulingLookups_Clients_Nodes? SelectedClient =>
+        Guid.TryParse(_clientKey, out var id) ? _clients.FirstOrDefault(c => c.Id == id) : null;
+
+    private List<ISchedulingLookups_Projects_Nodes> ShownProjects => (_projects ?? []).Where(p => _clientKey switch
+    {
+        "" => true,
+        Internal => p.ClientId is null,
+        _ => p.ClientId?.ToString() == _clientKey,
+    }).ToList();
+
     protected override async Task OnInitializedAsync()
     {
-        _projectId = ProjectId;
         var r = await Client.SchedulingLookups.ExecuteAsync();
         if (r.IsErrorResult()) { _error = r.Errors[0].Message; _projects = []; return; }
-        _projects = r.Data!.Projects?.Nodes ?? [];
+        _projects = (r.Data!.Projects?.Nodes ?? []).ToList();
+        _clients = r.Data.Clients?.Nodes ?? [];
         _members = r.Data.Members?.Nodes ?? [];
+
+        if (ProjectId is { } pid && _projects.FirstOrDefault(p => p.Id == pid) is { } project)
+        {
+            _projectId = pid;
+            _clientKey = project.ClientId?.ToString() ?? "";
+        }
+        else if (ClientId is { } cid)
+        {
+            SelectClient(cid.ToString());
+        }
+    }
+
+    private void OnClientChanged(ChangeEventArgs e) => SelectClient(e.Value?.ToString() ?? "");
+
+    private void SelectClient(string key)
+    {
+        _clientKey = key;
+        var shown = ShownProjects;
+        if (_projectId is { } current && shown.All(p => p.Id != current)) _projectId = null;
+        if (_projectId is null && shown.Count == 1 && key != "") _projectId = shown[0].Id; // only one choice: pick it
+        _newProjectName = SelectedClient?.BusinessName ?? "";
+    }
+
+    private void OnProjectChanged(ChangeEventArgs e)
+    {
+        _projectId = Guid.TryParse(e.Value?.ToString(), out var id) ? id : null;
+        // Choosing a project from "All clients" also shows whose it is.
+        if (_clientKey == "" && _projects?.FirstOrDefault(p => p.Id == _projectId) is { } p) _clientKey = p.ClientId?.ToString() ?? Internal;
+    }
+
+    private async Task CreateProjectAsync()
+    {
+        if (SelectedClient is not { } c) return;
+        _busy = true; _error = null;
+        var r = await Client.CreateProject.ExecuteAsync(new ProjectInput { Name = _newProjectName.Trim(), Key = "", ClientId = c.Id });
+        _busy = false;
+        if (r.IsErrorResult()) { _error = r.Errors[0].Message; return; }
+        var created = r.Data!.CreateProject;
+        Snackbar.Add($"Project {created.Key} created for {c.BusinessName}", Severity.Success);
+        var lookups = await Client.SchedulingLookups.ExecuteAsync();
+        if (!lookups.IsErrorResult()) _projects = (lookups.Data!.Projects?.Nodes ?? []).ToList();
+        _projectId = created.Id;
     }
 
     private async Task SaveAsync()

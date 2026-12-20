@@ -20,7 +20,7 @@
         <div class="cs-card-head"><h3>@(_editing is null ? "New project" : $"Edit {_editing.Key}")</h3></div>
         <div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(200px,1fr));gap:12px">
             <label class="cs-field">Name *<input @bind="_form.Name" @bind:event="oninput" maxlength="200" /></label>
-            <label class="cs-field">Key * <input @bind="_form.Key" @bind:event="oninput" maxlength="10" disabled="@(_editing is not null)" placeholder="e.g. TRI" style="text-transform:uppercase" /></label>
+            <label class="cs-field">Key <input @bind="_form.Key" @bind:event="oninput" maxlength="10" disabled="@(_editing is not null)" placeholder="Auto (e.g. TRI)" style="text-transform:uppercase" /></label>
             <label class="cs-field">Client
                 <select @bind="_form.ClientId"><option value="">Internal / none</option>@foreach (var c in _data?.Clients?.Nodes ?? []) { <option value="@c.Id">@c.BusinessName</option> }</select>
             </label>
@@ -57,7 +57,7 @@
         @if (_formError is not null) { <div class="cs-error" style="margin-top:12px">@_formError</div> }
         <div style="display:flex;gap:8px;justify-content:flex-end;margin-top:14px">
             <button class="cs-btn ghost" @onclick="() => _form = null">Cancel</button>
-            <button class="cs-btn dark" disabled="@(_saving || string.IsNullOrWhiteSpace(_form.Name) || string.IsNullOrWhiteSpace(_form.Key))" @onclick="SaveAsync">Save project</button>
+            <button class="cs-btn dark" disabled="@(_saving || string.IsNullOrWhiteSpace(_form.Name) || (_editing is not null && string.IsNullOrWhiteSpace(_form.Key)))" @onclick="SaveAsync">Save project</button>
         </div>
     </div>
 }
@@ -135,7 +135,19 @@ else
         _ => true,
     });
 
-    protected override Task OnInitializedAsync() => LoadAsync();
+    /// <summary>From a client card: open "New project" with that client chosen.</summary>
+    [SupplyParameterFromQuery(Name = "client")] public Guid? ClientParam { get; set; }
+
+    protected override async Task OnInitializedAsync()
+    {
+        await LoadAsync();
+        if (ClientParam is { } cid && State.Can("CreateProjects") && _data is not null)
+        {
+            Edit(null);
+            _form!.ClientId = cid;
+            _form.Name = _data.Clients?.Nodes?.FirstOrDefault(c => c.Id == cid)?.BusinessName ?? "";
+        }
+    }
 
     private async Task LoadAsync()
     {
@@ -189,7 +201,7 @@ else
             : await Client.UpdateProject.ExecuteAsync(_editing.Id, input, _editing.Version);
         _saving = false;
         if (r.Errors.Count > 0) { _formError = r.Errors[0].Message; return; }
-        Snackbar.Add(_editing is null ? $"Project {input.Key} created" : "Project saved", Severity.Success);
+        Snackbar.Add(_editing is null ? $"Project {(r as IOperationResult<ICreateProjectResult>)?.Data?.CreateProject.Key ?? input.Key} created" : "Project saved", Severity.Success);
         _form = null;
         await LoadAsync();
     }

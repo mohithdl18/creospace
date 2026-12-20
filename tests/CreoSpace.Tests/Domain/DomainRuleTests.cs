@@ -166,3 +166,17 @@ public class SmallRuleTests
         Assert.Throws<FormatException>(() => RecurringTaskJob.Next("FREQ=HOURLY", null, null));
     }
 }
+
+public class ProjectKeyTests
+{
+    [Theory]
+    [InlineData("Trisara", "TRIS")]
+    [InlineData("Le Kéne Social", "LKS")]
+    [InlineData("Muthahalli Veg", "MV")]
+    [InlineData("Shree Muthahalli Veg & Grand Hotel", "SMVG")]
+    [InlineData("A", "AX")]
+    [InlineData("2026 Diwali", "PRJ")]
+    [InlineData("", "PRJ")]
+    public void Key_stem_from_name(string name, string expected) =>
+        Assert.Equal(expected, CreoSpace.Application.Projects.ProjectService.KeyStem(name));
+}

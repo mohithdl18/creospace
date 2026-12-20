@@ -27,10 +27,16 @@
         <div class="cs-card-head"><h3>Book a shoot</h3><span class="cs-card-sub">Times are in your local time zone</span></div>
         <div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(200px,1fr));gap:12px">
             <label class="cs-field">Title *<input @bind="_form.Title" @bind:event="oninput" maxlength="200" /></label>
-            <label class="cs-field">Project
-                <select @bind="_form.ProjectId">
-                    <option value="">None</option>
-                    @foreach (var p in _lookups?.Projects?.Nodes ?? []) { <option value="@p.Id">@p.Key · @p.Name</option> }
+            <label class="cs-field">Client
+                <select @bind="_form.ClientId" @bind:after="ClientChanged">
+                    <option value="">No client</option>
+                    @foreach (var c in _lookups?.Clients?.Nodes ?? []) { <option value="@c.Id">@c.BusinessName</option> }
+                </select>
+            </label>
+            <label class="cs-field">Project (optional)
+                <select @bind="_form.ProjectId" @bind:after="ProjectChanged">
+                    <option value="">No project</option>
+                    @foreach (var p in ShootProjects) { <option value="@p.Id">@p.Key · @p.Name</option> }
                 </select>
             </label>
             <label class="cs-field">Type
@@ -134,6 +140,7 @@ else
     {
         public string Title { get; set; } = "";
         public Guid? ProjectId { get; set; }
+        public Guid? ClientId { get; set; }
         public ShootType Type { get; set; } = ShootType.VideoShoot;
         public string? Location { get; set; }
         public DateTime Date { get; set; } = DateTime.Today.AddDays(1);
@@ -152,6 +159,22 @@ else
     private ShootForm? _form;
     private string? _error, _formError;
     private bool _saving;
+
+    /// <summary>With a client chosen, only that client's projects; otherwise all.</summary>
+    private IEnumerable<ISchedulingLookups_Projects_Nodes> ShootProjects =>
+        (_lookups?.Projects?.Nodes ?? []).Where(p => _form?.ClientId is not { } c || p.ClientId == c);
+
+    private void ClientChanged()
+    {
+        if (_form?.ProjectId is { } pid && ShootProjects.All(p => p.Id != pid)) _form.ProjectId = null;
+    }
+
+    private void ProjectChanged()
+    {
+        if (_form is null) return;
+        var project = _lookups?.Projects?.Nodes?.FirstOrDefault(p => p.Id == _form.ProjectId);
+        if (project?.ClientId is { } c) _form.ClientId = c;
+    }
 
     private bool CanSave => _form is not null && !_saving && !string.IsNullOrWhiteSpace(_form.Title) && _form.Crew.Count > 0 && _form.End > _form.Start
                             && (_availability is not { IsBlocking: true } || (State.Can("OverrideScheduleConflicts") && !string.IsNullOrWhiteSpace(_form.OverrideReason)));
@@ -215,7 +238,7 @@ else
     {
         if (_form is null) return;
         _saving = true; _formError = null;
-        var clientId = _lookups?.Projects?.Nodes?.FirstOrDefault(p => p.Id == _form.ProjectId)?.ClientId;
+        var clientId = _form.ClientId ?? _lookups?.Projects?.Nodes?.FirstOrDefault(p => p.Id == _form.ProjectId)?.ClientId;
         var r = await Client.CreateShoot.ExecuteAsync(new ShootInput
         {
             Title = _form.Title.Trim(),

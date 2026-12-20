@@ -11,7 +11,8 @@ query Shoots($from: DateTime!, $to: DateTime!) {
 
 query SchedulingLookups {
   members(first: 200, where: { isActive: { eq: true } }) { nodes { id displayName tier specialisation } }
-  projects(first: 200) { nodes { id key name clientId } }
+  projects(first: 300, where: { status: { nin: [COMPLETED, CANCELLED, ARCHIVED] } }, order: [{ name: ASC }]) { nodes { id key name clientId } }
+  clients(first: 300, where: { status: { neq: ARCHIVED } }) { nodes { id businessName } }
   equipment { id name category }
 }
 

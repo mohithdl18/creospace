@@ -6,6 +6,22 @@ namespace CreoSpace.Tests.Integration;
 public sealed class PlanningTests(ApiFixture api) : IClassFixture<ApiFixture>
 {
     [Fact]
+    public async Task Blank_project_key_is_generated_from_the_name_and_kept_unique()
+    {
+        var owner = await api.RegisterAsync("Key Co", "Owner", "owner@keys.test");
+        var client = await owner.Gql("""mutation { createClient(input: { businessName: "Trisara Mysuru" }) { id } }""");
+        var cid = client["createClient"]!["id"]!.GetValue<Guid>();
+        async Task<string> Create(string name) =>
+            (await owner.Gql("""mutation($c: UUID) { createProject(input: { name: "%N%", key: "", clientId: $c }) { key } }""".Replace("%N%", name), new { c = cid }))
+                ["createProject"]!["key"]!.GetValue<string>();
+
+        Assert.Equal("TM", await Create("Trisara Mysuru"));
+        Assert.Equal("TM2", await Create("Trisara Mysuru"));
+        Assert.Equal("LKS", await Create("Le Kéne Social"));
+        Assert.Equal("RETA", await Create("Retainer"));
+    }
+
+    [Fact]
     public async Task Sprint_lifecycle_with_carry_over_burndown_and_velocity()
     {
         var owner = await api.RegisterAsync("Sprint Co", "Owner", "owner@sprint.test");

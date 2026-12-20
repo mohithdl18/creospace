@@ -3,6 +3,8 @@ query Clients($search: String) {
     totalCount
     nodes { id code businessName industry status primaryContactName email phone accountManager { displayName } }
   }
+  # For the "N projects" count on each card.
+  projects(first: 500, where: { clientId: { neq: null }, status: { nin: [COMPLETED, CANCELLED, ARCHIVED] } }) { nodes { clientId } }
 }
 
 mutation CreateClient($input: ClientInput!) {

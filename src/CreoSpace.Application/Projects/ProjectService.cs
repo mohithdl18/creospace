@@ -33,8 +33,9 @@ public sealed partial class ProjectService(AppDbContext db, AccessGuard guard, T
     public async Task<Project> CreateAsync(ProjectInput input, CancellationToken ct)
     {
         guard.Require(Permission.CreateProjects);
-        var key = NormaliseKey(input.Key);
-        if (await db.Projects.IgnoreQueryFilters().AnyAsync(p => p.OrganisationId == guard.OrganisationId && p.Key == key, ct))
+        // A blank key means "pick one for me" (quick-create from a client, a task or a shoot).
+        var key = string.IsNullOrWhiteSpace(input.Key) ? await SuggestKeyAsync(input.Name, ct) : NormaliseKey(input.Key);
+        if (await KeyTakenAsync(key, ct))
             throw new ConflictException($"Project key '{key}' is already in use.");
 
         var workflowId = input.WorkflowId
@@ -144,6 +145,38 @@ public sealed partial class ProjectService(AppDbContext db, AccessGuard guard, T
         var distinct = ids.Distinct().ToList();
         if (await db.Members.CountAsync(m => distinct.Contains(m.Id) && m.IsActive, ct) != distinct.Count)
             throw new ValidationException("One or more project members were not found or are inactive.");
+    }
+
+    private Task<bool> KeyTakenAsync(string key, CancellationToken ct) =>
+        db.Projects.IgnoreQueryFilters().AnyAsync(p => p.OrganisationId == guard.OrganisationId && p.Key == key, ct);
+
+    /// <summary>A free key from the name: initials for several words ("Le Kéne Social" → LKS), else the first letters ("Trisara" → TRIS),
+    /// then a number if that is taken (TRIS2, TRIS3…).</summary>
+    public async Task<string> SuggestKeyAsync(string? name, CancellationToken ct)
+    {
+        var stem = KeyStem(name);
+        if (!await KeyTakenAsync(stem, ct)) return stem;
+        for (var n = 2; n < 1000; n++)
+        {
+            var suffix = n.ToString(System.Globalization.CultureInfo.InvariantCulture);
+            var candidate = stem[..Math.Min(stem.Length, 10 - suffix.Length)] + suffix;
+            if (!await KeyTakenAsync(candidate, ct)) return candidate;
+        }
+        throw new ConflictException("Couldn't find a free project key. Type one in.");
+    }
+
+    public static string KeyStem(string? name)
+    {
+        // Keep A–Z / 0–9 only (accents dropped: é → E).
+        static string Clean(string w) => new(w.Normalize(System.Text.NormalizationForm.FormD)
+            .Where(ch => ch < 128 && char.IsLetterOrDigit(ch)).Select(char.ToUpperInvariant).ToArray());
+        var words = (name ?? "").Split([' ', '-', '_', '&', '.', ',', '/', '·', '–'], StringSplitOptions.RemoveEmptyEntries)
+            .Select(Clean).Where(w => w.Length > 0).ToList();
+        var stem = words.Count >= 2 ? string.Concat(words.Take(4).Select(w => w[0])) : words.FirstOrDefault() ?? "";
+        if (stem.Length < 2 && words.Count > 0) stem = string.Concat(words).PadRight(2, 'X');
+        stem = new string(stem.SkipWhile(char.IsDigit).ToArray());
+        if (stem.Length > 4) stem = stem[..4];
+        return KeyPattern().IsMatch(stem) ? stem : "PRJ";
     }
 
     private static string Required(string value) =>

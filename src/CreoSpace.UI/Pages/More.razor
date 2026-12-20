@@ -12,11 +12,11 @@
         <div><div style="font-weight:500">@State.Me?.Member.DisplayName</div><div class="cs-card-sub">@Format.Enum(State.Me?.Member.Tier ?? AccountTier.Creative) · @State.Me?.OrganisationName</div></div>
     </div>
     <div class="cs-list">
-        @foreach (var group in Enum.GetValues<MainLayout.NavGroup>())
+        @foreach (var group in MainLayout.Groups)
         {
             var items = MainLayout.AllNav.Where(n => n.Group == group && (n.Permission is null || State.Can(n.Permission))).ToList();
             if (items.Count == 0) continue;
-            if (group != MainLayout.NavGroup.Main) { <div class="cs-card-sub" style="padding:14px 4px 4px;font-weight:600;text-transform:uppercase;letter-spacing:.06em;font-size:11px">@group</div> }
+            <div class="cs-card-sub" style="padding:14px 4px 4px;font-weight:600;text-transform:uppercase;letter-spacing:.06em;font-size:11px">@MainLayout.GroupTitle(group)</div>
             @foreach (var item in items)
             {
                 <a class="cs-list-item" href="@item.Href">
