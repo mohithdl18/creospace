@@ -14,7 +14,7 @@
                     <select @bind="_f.ClientId" disabled="@(!_manage)"><option value="">No client</option>@foreach (var c in _clients) { <option value="@c.Id">@c.BusinessName</option> }</select>
                 </label>
                 <label class="cs-field">Cinematographer
-                    <select @bind="_f.CinematographerId" disabled="@(!_manage)"><option value="">Not assigned yet</option>@foreach (var m in _members) { <option value="@m.Id">@m.DisplayName@(m.Designation is { } d ? $" · {d}" : "")</option> }</select>
+                    <select @bind="_f.CinematographerId" disabled="@(!_manage)"><option value="">Not assigned yet</option>@foreach (var m in _members.Where(m => Work.Covers(m.Tier, m.WorkArea, TaskPhase.Production) || m.Id == _f.CinematographerId)) { <option value="@m.Id">@m.DisplayName · @Work.Label(Work.RoleOf(m.Tier, m.WorkArea))</option> }</select>
                 </label>
                 <label class="cs-field">Date *<input type="date" @bind="_f.Date" disabled="@(!_manage)" /></label>
                 <div style="display:grid;grid-template-columns:1fr 1fr;gap:8px">

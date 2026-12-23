@@ -1,12 +1,12 @@
 query Team {
   members(first: 300, order: [{ displayName: ASC }]) {
-    nodes { id displayName email phone designation tier isActive employeeCode departmentId department { name } }
+    nodes { id displayName email phone designation tier workArea isActive employeeCode departmentId department { name } }
   }
   departments { id name }
 }
 
 query PendingInvitations {
-  pendingInvitations { id email displayName tier expiresAtUtc createdAtUtc }
+  pendingInvitations { id email displayName tier workArea expiresAtUtc createdAtUtc }
 }
 
 mutation InviteMember($input: InviteRequestInput!) { inviteMember(input: $input) { ...InviteLink } }
@@ -16,3 +16,4 @@ mutation RevokeInvitation($id: UUID!) { revokeInvitation(id: $id) }
 mutation SetMemberTier($id: UUID!, $tier: AccountTier!) { setMemberTier(memberId: $id, tier: $tier) { id } }
 mutation SetMemberActive($id: UUID!, $active: Boolean!) { setMemberActive(memberId: $id, active: $active) { id } }
 mutation UpdateMemberProfile($id: UUID!, $input: MemberProfileInput!) { updateMemberProfile(memberId: $id, input: $input) { id } }
+mutation SetMemberRole($id: UUID!, $role: TeamRole!) { setMemberRole(memberId: $id, role: $role) { id tier workArea } }

@@ -48,11 +48,33 @@ public sealed class MemberService(AppDbContext db, AccessGuard guard, MemberAcce
         var member = await db.Members.FirstOrDefaultAsync(m => m.Id == memberId, ct) ?? throw new NotFoundException("Member", memberId);
         if (member.Tier == AccountTier.Owner && tier != AccountTier.Owner) await EnsureAnotherOwnerAsync(memberId, ct);
         member.Tier = tier;
+        if (tier != AccountTier.Creative) member.WorkArea = WorkArea.Management;
+        else if (member.WorkArea == WorkArea.Management) member.WorkArea = WorkArea.Both;
         await db.SaveChangesAsync(ct);
         accessCache.Evict(member.Id); // their current access token stops working now
         // Existing access tokens carry the old tier for up to 15 minutes; revoke refresh tokens so the change applies at next refresh.
         await db.RefreshTokens.Where(t => t.UserId == member.UserId && t.OrganisationId == member.OrganisationId && t.RevokedAtUtc == null)
             .ExecuteUpdateAsync(s => s.SetProperty(t => t.RevokedAtUtc, DateTime.UtcNow), ct);
+        return member;
+    }
+
+    /// <summary>
+    /// Change someone's role. Managers move tier 3 people between Production, Post-production and both; changing to or
+    /// from Manager/Owner is a tier change, which only Owners can make.
+    /// </summary>
+    public async Task<Member> SetRoleAsync(Guid memberId, TeamRole role, CancellationToken ct)
+    {
+        guard.Require(Permission.ManageMembers);
+        var member = await db.Members.FirstOrDefaultAsync(m => m.Id == memberId, ct) ?? throw new NotFoundException("Member", memberId);
+        var (tier, area) = TeamRoles.Resolve(role);
+        if (tier != member.Tier)
+        {
+            if (memberId == guard.MemberId) throw new ValidationException("You can't change your own tier. Ask another owner.");
+            await SetTierAsync(memberId, tier, ct); // checks Owner permission and keeps at least one owner
+        }
+        else if (tier != AccountTier.Creative) guard.Require(Permission.AssignAdministrativeTier);
+        member.WorkArea = area;
+        await db.SaveChangesAsync(ct);
         return member;
     }
 

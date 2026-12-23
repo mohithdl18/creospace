@@ -68,6 +68,30 @@ public static class Work
 
     public static DateOnly Today => DateOnly.FromDateTime(DateTime.Today);
 
+    // ---- Roles (mirrors the server's TeamRoles)
+    public static TeamRole RoleOf(AccountTier tier, WorkArea area) => tier switch
+    {
+        AccountTier.Owner => TeamRole.Owner,
+        AccountTier.Manager => TeamRole.Manager,
+        _ => area switch { WorkArea.Production => TeamRole.Production, WorkArea.PostProduction => TeamRole.PostProduction, _ => TeamRole.Both },
+    };
+
+    public static string Label(TeamRole r) => r switch
+    {
+        TeamRole.Production => "Production",
+        TeamRole.PostProduction => "Post-production",
+        TeamRole.Both => "Production + Post-production",
+        TeamRole.Manager => "Manager",
+        _ => "Owner",
+    };
+
+    public static string Tier(TeamRole r) => r switch { TeamRole.Owner => "Tier 1", TeamRole.Manager => "Tier 2", _ => "Tier 3" };
+
+    /// <summary>Can this person be given work on this board? Managers and owners can take anything.</summary>
+    public static bool Covers(AccountTier tier, WorkArea area, TaskPhase phase) =>
+        tier != AccountTier.Creative || area is WorkArea.Both or WorkArea.Management
+        || (phase == TaskPhase.Production ? area == WorkArea.Production : area == WorkArea.PostProduction);
+
     /// <summary>Monday of the week containing <paramref name="d"/>.</summary>
     public static DateOnly WeekStart(DateOnly d) => d.AddDays(-(((int)d.DayOfWeek + 6) % 7));
 }

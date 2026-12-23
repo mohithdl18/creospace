@@ -18,7 +18,7 @@
                 @if (_createEdit)
                 {
                     <label class="cs-field">Editor
-                        <select @bind="_editorId"><option value="">Assign later</option>@foreach (var m in _members) { <option value="@m.Id">@m.DisplayName@(m.Designation is { } d ? $" · {d}" : "")</option> }</select>
+                        <select @bind="_editorId"><option value="">Assign later</option>@foreach (var m in _members.Where(m => Work.Covers(m.Tier, m.WorkArea, TaskPhase.PostProduction))) { <option value="@m.Id">@m.DisplayName · @Work.Label(Work.RoleOf(m.Tier, m.WorkArea))</option> }</select>
                     </label>
                     <label class="cs-field">Edit due<input type="date" @bind="_editDue" /></label>
                 }

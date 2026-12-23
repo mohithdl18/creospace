@@ -4,6 +4,7 @@ using CreoSpace.Data;
 using CreoSpace.Domain.Common;
 using CreoSpace.Domain.Identity;
 using CreoSpace.Domain.Operations;
+using CreoSpace.Domain.Organisations;
 using CreoSpace.Domain.Tasks;
 using Microsoft.EntityFrameworkCore;
 
@@ -50,7 +51,7 @@ public sealed class TaskService(AppDbContext db, AccessGuard guard, Notification
         var title = Required(input.Title);
         var stage = input.Stage ?? TaskStages.First(input.Phase);
         if (TaskStages.PhaseOf(stage) != input.Phase) throw new ValidationException("That column belongs to the other board.");
-        await ValidateRefsAsync(input.ClientId, input.AssigneeId, ct);
+        await ValidateRefsAsync(input.ClientId, input.AssigneeId, input.Phase, ct);
         if (input.ShootId is { } sid && !await db.Shoots.AnyAsync(s => s.Id == sid, ct)) throw new NotFoundException("Shoot", sid);
 
         var number = await db.NextTaskNumberAsync(ct);
@@ -86,7 +87,7 @@ public sealed class TaskService(AppDbContext db, AccessGuard guard, Notification
 
         if (guard.Has(Permission.ManageTasks))
         {
-            await ValidateRefsAsync(input.ClientId, input.AssigneeId, ct);
+            await ValidateRefsAsync(input.ClientId, input.AssigneeId, task.Phase, ct);
             var previousAssignee = task.AssigneeId;
             task.Title = Required(input.Title);
             task.ClientId = input.ClientId;
@@ -147,11 +148,22 @@ public sealed class TaskService(AppDbContext db, AccessGuard guard, Notification
         if (task.AssigneeId != guard.MemberId) throw new ForbiddenException("You can only change tasks assigned to you.");
     }
 
-    private async Task ValidateRefsAsync(Guid? clientId, Guid? assigneeId, CancellationToken ct)
+    private async Task ValidateRefsAsync(Guid? clientId, Guid? assigneeId, TaskPhase phase, CancellationToken ct)
     {
         if (clientId is { } c && !await db.Clients.AnyAsync(x => x.Id == c, ct)) throw new NotFoundException("Client", c);
-        if (assigneeId is { } m && !await db.Members.AnyAsync(x => x.Id == m && x.IsActive, ct))
-            throw new ValidationException("The assignee isn't an active member of this workspace.");
+        if (assigneeId is { } m) await EnsureCanWorkOnAsync(db, m, phase, ct);
+    }
+
+    /// <summary>The person must be active, and (for tier 3) their role must include this board.</summary>
+    public static async Task EnsureCanWorkOnAsync(AppDbContext db, Guid memberId, TaskPhase phase, CancellationToken ct)
+    {
+        var who = await db.Members.Where(x => x.Id == memberId && x.IsActive).Select(x => new { x.DisplayName, x.Tier, x.WorkArea }).FirstOrDefaultAsync(ct)
+                  ?? throw new ValidationException("That person isn't an active member of this workspace.");
+        if (!TeamRoles.Covers(who.Tier, who.WorkArea, phase))
+        {
+            var board = phase == TaskPhase.Production ? "Production" : "Post-production";
+            throw new ValidationException($"{who.DisplayName} is in {TeamRoles.Label(TeamRoles.Of(who.Tier, who.WorkArea))}, not {board}. Choose someone else, or change their role on the Team page.");
+        }
     }
 
     private Task NotifyAssignedAsync(WorkTask task, Guid memberId, CancellationToken ct) =>

@@ -47,7 +47,10 @@
                 <label class="cs-field">Assigned to
                     <select @bind="_assigneeId" disabled="@(!_manage)">
                         <option value="">Unassigned</option>
-                        @foreach (var m in _members) { <option value="@m.Id">@m.DisplayName@(m.Designation is { } d ? $" · {d}" : "")</option> }
+                        @foreach (var m in _members.Where(m => Work.Covers(m.Tier, m.WorkArea, _phase) || m.Id == _assigneeId))
+                        {
+                            <option value="@m.Id">@m.DisplayName · @Work.Label(Work.RoleOf(m.Tier, m.WorkArea))</option>
+                        }
                     </select>
                 </label>
                 <label class="cs-field">Due date<input type="date" @bind="_due" disabled="@(!_manage)" /></label>
@@ -143,6 +146,8 @@
     {
         _phase = p;
         _stage = Work.Stages(p)[0];
+        // Keep the assignee only if their role fits the new board.
+        if (_members.FirstOrDefault(m => m.Id == _assigneeId) is { } a && !Work.Covers(a.Tier, a.WorkArea, p)) _assigneeId = null;
     }
 
     private async Task SaveAsync()

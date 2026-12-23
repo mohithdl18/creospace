@@ -126,6 +126,7 @@ type InvitationView {
   email: String!
   displayName: String!
   tier: AccountTier!
+  workArea: WorkArea!
   expiresAtUtc: DateTime!
   createdAtUtc: DateTime!
 }
@@ -154,6 +155,7 @@ type Member {
   displayName: String!
   employeeCode: String!
   tier: AccountTier!
+  workArea: WorkArea!
   departmentId: UUID
   department: Department
   designation: String
@@ -211,6 +213,7 @@ type Mutation @authorize {
   setReminderDone(id: UUID! done: Boolean!): Reminder! @cost(weight: "10")
   deleteReminder(id: UUID!): Boolean! @cost(weight: "10")
   updateMemberProfile(memberId: UUID! input: MemberProfileInput!): Member! @cost(weight: "10")
+  setMemberRole(memberId: UUID! role: TeamRole!): Member! @cost(weight: "10")
   setMemberTier(memberId: UUID! tier: AccountTier!): Member! @cost(weight: "10")
   setMemberActive(memberId: UUID! active: Boolean!): Member! @cost(weight: "10")
   inviteMember(input: InviteRequestInput!): InviteResult! @cost(weight: "10")
@@ -699,9 +702,10 @@ input IntOperationFilterInput {
 input InviteRequestInput {
   email: String!
   displayName: String!
-  tier: AccountTier!
+  tier: AccountTier! = CREATIVE
   departmentId: UUID
   sendEmail: Boolean! = true
+  role: TeamRole
 }
 
 input LocalDateOperationFilterInput {
@@ -757,6 +761,7 @@ input MemberFilterInput {
   email: StringOperationFilterInput
   employeeCode: StringOperationFilterInput
   tier: AccountTierOperationFilterInput
+  workArea: WorkAreaOperationFilterInput
   departmentId: UuidOperationFilterInput
   department: DepartmentFilterInput
   designation: StringOperationFilterInput
@@ -789,6 +794,7 @@ input MemberSortInput {
   email: SortEnumType @cost(weight: "10")
   employeeCode: SortEnumType @cost(weight: "10")
   tier: SortEnumType @cost(weight: "10")
+  workArea: SortEnumType @cost(weight: "10")
   departmentId: SortEnumType @cost(weight: "10")
   department: DepartmentSortInput @cost(weight: "10")
   designation: SortEnumType @cost(weight: "10")
@@ -1056,6 +1062,13 @@ input UuidOperationFilterInput {
   nlte: UUID @cost(weight: "10")
 }
 
+input WorkAreaOperationFilterInput {
+  eq: WorkArea @cost(weight: "10")
+  neq: WorkArea @cost(weight: "10")
+  in: [WorkArea!] @cost(weight: "10")
+  nin: [WorkArea!] @cost(weight: "10")
+}
+
 input WorkTaskFilterInput {
   and: [WorkTaskFilterInput!]
   or: [WorkTaskFilterInput!]
@@ -1203,6 +1216,21 @@ enum TaskStage {
   REVIEW
   READY_TO_POST
   POSTED
+}
+
+enum TeamRole {
+  PRODUCTION
+  POST_PRODUCTION
+  BOTH
+  MANAGER
+  OWNER
+}
+
+enum WorkArea {
+  PRODUCTION
+  POST_PRODUCTION
+  BOTH
+  MANAGEMENT
 }
 
 "The authorize directive."

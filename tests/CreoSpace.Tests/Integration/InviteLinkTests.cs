@@ -28,7 +28,7 @@ public sealed class InviteLinkTests(ApiFixture api) : IClassFixture<ApiFixture>
         var owner = await api.RegisterAsync("Link Co", "Owner", "owner@link.test");
         var sentBefore = api.Email.Sent.Count;
 
-        var r = (await owner.Gql(Invite, new { i = new { email = "Priya@Link.test", displayName = "Priya", tier = "CREATIVE", sendEmail = false } }))["inviteMember"]!;
+        var r = (await owner.Gql(Invite, new { i = new { email = "Priya@Link.test", displayName = "Priya", tier = "CREATIVE", role = "BOTH", sendEmail = false } }))["inviteMember"]!;
         Assert.False(r["emailed"]!.GetValue<bool>());
         Assert.Equal("priya@link.test", r["email"]!.GetValue<string>());
         Assert.Equal(sentBefore, api.Email.Sent.Count); // nothing emailed
@@ -74,13 +74,13 @@ public sealed class InviteLinkTests(ApiFixture api) : IClassFixture<ApiFixture>
 
         // Managers (tier 2) invite tier 3; only owners invite managers or owners.
         Assert.Equal("FORBIDDEN", await manager.GqlError(Invite, new { i = new { email = "x@second.test", displayName = "X", tier = "MANAGER", sendEmail = false } }));
-        var byManager = (await manager.Gql(Invite, new { i = new { email = "y@second.test", displayName = "Y", tier = "CREATIVE", sendEmail = false } }))["inviteMember"]!;
+        var byManager = (await manager.Gql(Invite, new { i = new { email = "y@second.test", displayName = "Y", tier = "CREATIVE", role = "BOTH", sendEmail = false } }))["inviteMember"]!;
         Assert.Contains("token=", byManager["link"]!.GetValue<string>());
         var managerInvite = (await owner.Gql(Invite, new { i = new { email = "m2@second.test", displayName = "M2", tier = "MANAGER", sendEmail = false } }))["inviteMember"]!;
         Assert.Equal("FORBIDDEN", await manager.GqlError(Renew, new { id = managerInvite["invitationId"]!.GetValue<Guid>(), e = false }));
-        Assert.Equal("VALIDATION", await owner.GqlError(Invite, new { i = new { email = "not-an-email", displayName = "X", tier = "CREATIVE", sendEmail = false } }));
+        Assert.Equal("VALIDATION", await owner.GqlError(Invite, new { i = new { email = "not-an-email", displayName = "X", tier = "CREATIVE", role = "BOTH", sendEmail = false } }));
 
-        var r = (await owner.Gql(Invite, new { i = new { email = "sam@elsewhere.test", displayName = "Sam", tier = "CREATIVE", sendEmail = true } }))["inviteMember"]!;
+        var r = (await owner.Gql(Invite, new { i = new { email = "sam@elsewhere.test", displayName = "Sam", tier = "CREATIVE", role = "BOTH", sendEmail = true } }))["inviteMember"]!;
         Assert.True(r["emailed"]!.GetValue<bool>());
 
         var link = r["link"]!.GetValue<string>();

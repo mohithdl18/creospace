@@ -37,7 +37,11 @@ public static class CreoClaims
 public sealed record AuthResult(string AccessToken, DateTime AccessTokenExpiresUtc, string RefreshToken, Guid OrganisationId, Guid MemberId, AccountTier Tier, string DisplayName);
 public sealed record RegisterOrganisationRequest(string OrganisationName, string DisplayName, string Email, string Password, string? TimeZoneId);
 public sealed record LoginRequest(string Email, string Password, Guid? OrganisationId, string? DeviceName);
-public sealed record InviteRequest(string Email, string DisplayName, AccountTier Tier, Guid? DepartmentId, bool SendEmail = true);
+/// <summary>
+/// Invite a teammate. <paramref name="Role"/> decides both tier and board: Production, Post-production or Both (tier 3),
+/// Manager (tier 2) or Owner (tier 1). Tier 3 invitations must say which board(s) they work on.
+/// </summary>
+public sealed record InviteRequest(string Email, string DisplayName, AccountTier Tier = AccountTier.Creative, Guid? DepartmentId = null, bool SendEmail = true, TeamRole? Role = null);
 
 /// <summary>The accept link is returned once, to the inviter, so it can be shared another way (WhatsApp, chat). Only its hash is stored.</summary>
 public sealed record InviteResult(Guid InvitationId, string Email, string Link, DateTime ExpiresAtUtc, bool Emailed);
@@ -103,6 +107,7 @@ public sealed class AuthService(
                 DisplayName = r.DisplayName.Trim(),
                 Email = r.Email,
                 Tier = AccountTier.Owner,
+                WorkArea = WorkArea.Management,
                 EmployeeCode = "EMP-001",
             };
             db.Members.Add(owner);
@@ -278,8 +283,11 @@ public sealed class AuthService(
     public async Task<InviteResult> InviteAsync(InviteRequest r, string acceptUrlBase, CancellationToken ct)
     {
         guard.Require(Permission.ManageMembers);
+        var (tier, area) = r.Role is { } role ? TeamRoles.Resolve(role)
+            : r.Tier == AccountTier.Creative ? throw new ValidationException("Choose their role: Production, Post-production or both.")
+            : (r.Tier, WorkArea.Management);
         // Managers invite Creatives (tier 3); only Owners invite Managers and Owners.
-        if (r.Tier != AccountTier.Creative) guard.Require(Permission.AssignAdministrativeTier);
+        if (tier != AccountTier.Creative) guard.Require(Permission.AssignAdministrativeTier);
         if (string.IsNullOrWhiteSpace(r.DisplayName)) throw new ValidationException("Name is required.");
         var emailNorm = r.Email.Trim().ToLowerInvariant();
         if (!System.Net.Mail.MailAddress.TryCreate(emailNorm, out _)) throw new ValidationException("Enter a valid email address. It becomes their sign-in.");
@@ -295,7 +303,8 @@ public sealed class AuthService(
         {
             Email = emailNorm,
             DisplayName = r.DisplayName.Trim(),
-            Tier = r.Tier,
+            Tier = tier,
+            WorkArea = area,
             DepartmentId = r.DepartmentId,
             TokenHash = Hash(raw),
             ExpiresAtUtc = Now.AddDays(7),
@@ -378,6 +387,7 @@ public sealed class AuthService(
             DisplayName = user.DisplayName,
             Email = invite.Email,
             Tier = invite.Tier,
+            WorkArea = invite.Tier == AccountTier.Creative ? invite.WorkArea : WorkArea.Management,
             DepartmentId = invite.DepartmentId,
             EmployeeCode = $"EMP-{count + 1:000}",
         };

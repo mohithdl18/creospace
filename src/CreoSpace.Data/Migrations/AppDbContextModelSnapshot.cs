@@ -591,6 +591,9 @@ namespace CreoSpace.Data.Migrations
                         .IsConcurrencyToken()
                         .HasColumnType("bigint");
 
+                    b.Property<int>("WorkArea")
+                        .HasColumnType("integer");
+
                     b.HasKey("Id");
 
                     b.HasIndex("OrganisationId");
@@ -668,6 +671,9 @@ namespace CreoSpace.Data.Migrations
                     b.Property<long>("Version")
                         .IsConcurrencyToken()
                         .HasColumnType("bigint");
+
+                    b.Property<int>("WorkArea")
+                        .HasColumnType("integer");
 
                     b.HasKey("Id");
 

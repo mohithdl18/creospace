@@ -7,7 +7,7 @@ using Microsoft.EntityFrameworkCore;
 
 namespace CreoSpace.Application.Team;
 
-public sealed record InvitationView(Guid Id, string Email, string DisplayName, AccountTier Tier, DateTime ExpiresAtUtc, DateTime CreatedAtUtc);
+public sealed record InvitationView(Guid Id, string Email, string DisplayName, AccountTier Tier, WorkArea WorkArea, DateTime ExpiresAtUtc, DateTime CreatedAtUtc);
 
 /// <summary>Pending invitations and the workspace profile.</summary>
 public sealed class TeamService(AppDbContext db, AccessGuard guard)
@@ -17,7 +17,7 @@ public sealed class TeamService(AppDbContext db, AccessGuard guard)
         guard.Require(Permission.ManageMembers);
         return await db.Invitations.Where(i => i.AcceptedAtUtc == null && i.ExpiresAtUtc > DateTime.UtcNow)
             .OrderByDescending(i => i.CreatedAtUtc)
-            .Select(i => new InvitationView(i.Id, i.Email, i.DisplayName, i.Tier, i.ExpiresAtUtc, i.CreatedAtUtc))
+            .Select(i => new InvitationView(i.Id, i.Email, i.DisplayName, i.Tier, i.WorkArea, i.ExpiresAtUtc, i.CreatedAtUtc))
             .ToListAsync(ct);
     }
 

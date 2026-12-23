@@ -28,6 +28,6 @@ mutation MarkNotificationsRead($ids: [UUID!]) {
 
 # People and clients for pickers (assignee, cinematographer, client).
 query Lookups {
-  members(first: 300, where: { isActive: { eq: true } }, order: [{ displayName: ASC }]) { nodes { id displayName tier designation } }
+  members(first: 300, where: { isActive: { eq: true } }, order: [{ displayName: ASC }]) { nodes { id displayName tier workArea designation } }
   clients(first: 500, where: { status: { neq: ARCHIVED } }) { nodes { id businessName } }
 }

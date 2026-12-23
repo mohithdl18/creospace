@@ -72,7 +72,7 @@ public sealed class SecurityTests(ApiFixture api) : IClassFixture<ApiFixture>
 
         // Joining another workspace with just a password doesn't open a session either.
         var other = await api.RegisterAsync("Other Mfa", "Boss", "boss@othermfa.test");
-        var invite = (await other.Gql("mutation { inviteMember(input: { email: \"owner@mfa.test\", displayName: \"O\", tier: CREATIVE, sendEmail: false }) { link } }"))["inviteMember"]!["link"]!.GetValue<string>();
+        var invite = (await other.Gql("mutation { inviteMember(input: { email: \"owner@mfa.test\", displayName: \"O\", tier: CREATIVE, role: BOTH, sendEmail: false }) { link } }"))["inviteMember"]!["link"]!.GetValue<string>();
         var token = Uri.UnescapeDataString(Regex.Match(invite, "token=(.+)$").Groups[1].Value);
         var joined = await (await anon.PostAsJsonAsync("/api/auth/accept-invite", new { token, password = "Passw0rd!Long" })).Content.ReadFromJsonAsync<JsonObject>();
         Assert.True(joined!["mfaRequired"]!.GetValue<bool>());

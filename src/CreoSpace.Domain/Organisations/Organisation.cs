@@ -41,6 +41,8 @@ public class Member : OrgEntity
     public required string Email { get; set; }
     public string EmployeeCode { get; set; } = "";
     public AccountTier Tier { get; set; } = AccountTier.Creative;
+    /// <summary>Which board(s) they work on (Production, Post-production, both); Management for tiers 1–2.</summary>
+    public WorkArea WorkArea { get; set; } = WorkArea.Both;
     public Guid? DepartmentId { get; set; }
     public Department? Department { get; set; }
     public string? Designation { get; set; }
@@ -69,6 +71,7 @@ public class Invitation : OrgEntity
     public required string Email { get; set; }
     public required string DisplayName { get; set; }
     public AccountTier Tier { get; set; }
+    public WorkArea WorkArea { get; set; } = WorkArea.Both;
     public Guid? DepartmentId { get; set; }
     public required string TokenHash { get; set; }
     public DateTime ExpiresAtUtc { get; set; }

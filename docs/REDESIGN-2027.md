@@ -69,3 +69,20 @@ $env:ApiBaseUrl = "http://localhost:8080"
 dotnet run --project src/CreoSpace.DevHost
 # open http://localhost:5200
 ```
+
+## Team roles
+
+Everyone added to the team gets a role. Inviting without one isn't allowed.
+
+| Role | Tier | Can be given |
+|---|---|---|
+| Production | 3 | Production-board tasks; can film shoots |
+| Post-production | 3 | Post-production-board tasks; can receive editing work |
+| Production + Post-production | 3 | Both boards |
+| Manager | 2 | Anything; manages clients, tasks, shoots and team |
+| Owner | 1 | Everything |
+
+- The server checks the role on every assignment: task create/update, the shoot's cinematographer, and the editor chosen when footage is handed over. A wrong pick is refused with a message naming the person and their role.
+- The pickers in the app list only the people whose role fits.
+- Managers can invite tier 3 people and switch them between Production, Post-production and both. Only the owner can make someone a manager or owner. Nobody can change their own role.
+- Existing tier 3 members start as "Production + Post-production" after the update. Set each person's exact role on the Team page.

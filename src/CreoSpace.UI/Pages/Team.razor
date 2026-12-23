@@ -9,9 +9,10 @@
 
 <div class="cs-toolbar">
     <div class="cs-legend">
-        <span><b>Tier 1</b> Owner · everything</span>
-        <span><b>Tier 2</b> Manager · clients, tasks, shoots, team</span>
-        <span><b>Tier 3</b> Team · their own tasks and shoots</span>
+        <span><span class="cs-swatch cat-prod"></span><b>Production</b> shoots, moodboards, footage</span>
+        <span><span class="cs-swatch cat-post"></span><b>Post-production</b> editing, posting</span>
+        <span><b>Manager</b> clients, tasks, shoots, team</span>
+        <span><b>Owner</b> everything</span>
     </div>
     <div class="cs-topbar-spacer"></div>
     @if (CanManage) { <button class="cs-btn dark" @onclick="() => _inviting = true"><MudIcon Icon="@Icons.Material.Filled.PersonAdd" Size="Size.Small" />Invite member</button> }
@@ -28,24 +29,24 @@ else
             <div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(200px,1fr));gap:12px">
                 <label class="cs-field">Name<input @bind="_invite.Name" @bind:event="oninput" /></label>
                 <label class="cs-field">Email<input type="email" @bind="_invite.Email" @bind:event="oninput" /></label>
-                <label class="cs-field">Tier
-                    <select @bind="_invite.Tier">
-                        <option value="@AccountTier.Creative">Tier 3 · Team (editor, cinematographer, designer…)</option>
+                <label class="cs-field">Role *
+                    <select @bind="_invite.Role" aria-required="true">
+                        <option value="">Choose a role…</option>
+                        <option value="@TeamRole.Production">Production · tier 3 (cinematographer, shoot crew)</option>
+                        <option value="@TeamRole.PostProduction">Post-production · tier 3 (editor, social media)</option>
+                        <option value="@TeamRole.Both">Production + Post-production · tier 3</option>
                         @if (State.Can("AssignAdministrativeTier"))
                         {
-                            <option value="@AccountTier.Manager">Tier 2 · Manager</option>
-                            <option value="@AccountTier.Owner">Tier 1 · Owner</option>
+                            <option value="@TeamRole.Manager">Manager · tier 2</option>
+                            <option value="@TeamRole.Owner">Owner · tier 1</option>
                         }
                     </select>
-                </label>
-                <label class="cs-field">Role
-                    <select @bind="_invite.DepartmentId"><option value="">—</option>@foreach (var d in _team.Departments) { <option value="@d.Id">@d.Name</option> }</select>
                 </label>
             </div>
             <div style="display:flex;gap:8px;justify-content:flex-end;align-items:center;margin-top:12px;flex-wrap:wrap">
                 <label style="display:flex;gap:8px;align-items:center;margin-right:auto;font-size:13px"><input type="checkbox" @bind="_invite.SendEmail" />Also email the invitation</label>
                 <button class="cs-btn ghost" @onclick="() => _inviting = false">Cancel</button>
-                <button class="cs-btn dark" disabled="@(_busy || string.IsNullOrWhiteSpace(_invite.Name) || !_invite.Email.Contains('@'))" @onclick="InviteAsync">@(_invite.SendEmail ? "Send invite" : "Create invite link")</button>
+                <button class="cs-btn dark" disabled="@(_busy || string.IsNullOrWhiteSpace(_invite.Name) || !_invite.Email.Contains('@') || _invite.Role is null)" @onclick="InviteAsync">@(_invite.SendEmail ? "Send invite" : "Create invite link")</button>
             </div>
         </div>
     }
@@ -65,7 +66,7 @@ else
                     var mayHandle = i.Tier == AccountTier.Creative || State.Can("AssignAdministrativeTier");
                     <div class="cs-list-item">
                         <span class="cs-li-badge"><MudIcon Icon="@Icons.Material.Outlined.MarkEmailUnread" Size="Size.Small" /></span>
-                        <div class="cs-li-body"><div class="cs-li-title">@i.DisplayName · @i.Email</div><div class="cs-li-sub">@TierName(i.Tier) · expires @i.ExpiresAtUtc.ToLocalTime().ToString("dd MMM")</div></div>
+                        <div class="cs-li-body"><div class="cs-li-title">@i.DisplayName · @i.Email</div><div class="cs-li-sub">@Work.Label(Work.RoleOf(i.Tier, i.WorkArea)) · expires @i.ExpiresAtUtc.ToLocalTime().ToString("dd MMM")</div></div>
                         @if (mayHandle)
                         {
                             <button class="cs-btn ghost sm" @onclick="() => LinkAsync(i, false)" title="Get a new link to share; the previous link stops working">Copy link</button>
@@ -94,16 +95,22 @@ else
                                     <div class="cs-li-sub">@(m.Designation ?? m.EmployeeCode)@(m.Email is { } e ? $" · {e}" : "")@(m.Phone is { } p ? $" · {p}" : "")</div></div>
                             </div>
                         </td>
-                        <td>@(m.Department?.Name ?? "—")</td>
+                        @{ var role = Work.RoleOf(m.Tier, m.WorkArea); }
                         <td>
-                            @if (State.Can("AssignAdministrativeTier") && !me)
+                            @if (mayManage)
                             {
-                                <select class="cs-inline-input" style="width:auto" value="@m.Tier" @onchange="e => SetTierAsync(m.Id, Enum.Parse<AccountTier>(e.Value!.ToString()!))" aria-label="Tier for @m.DisplayName">
-                                    @foreach (var t in Enum.GetValues<AccountTier>()) { <option value="@t">@TierName(t)</option> }
+                                <select class="cs-inline-input" style="width:auto" value="@role" @onchange="e => SetRoleAsync(m, Enum.Parse<TeamRole>(e.Value!.ToString()!))" aria-label="Role for @m.DisplayName">
+                                    @foreach (var r in RolesFor(m)) { <option value="@r">@Work.Label(r)</option> }
                                 </select>
                             }
-                            else { <span class="cs-chip @(m.Tier == AccountTier.Owner ? "dark" : m.Tier == AccountTier.Manager ? "lime" : "")">@TierName(m.Tier)</span> }
+                            else
+                            {
+                                <span class="cs-chip @(role == TeamRole.Production ? "cat-prod" : role == TeamRole.PostProduction ? "cat-post" : "")">
+                                    @if (role is TeamRole.Production or TeamRole.PostProduction) { <span class="cs-swatch"></span> }@Work.Label(role)
+                                </span>
+                            }
                         </td>
+                        <td><span class="cs-chip @(m.Tier == AccountTier.Owner ? "dark" : m.Tier == AccountTier.Manager ? "lime" : "")">@Work.Tier(role)</span></td>
                         <td><span class="cs-chip @(m.IsActive ? "ok" : "")">@(m.IsActive ? "Active" : "Deactivated")</span></td>
                         <td style="white-space:nowrap;text-align:right">
                             @if (mayManage || me) { <button class="cs-btn ghost sm" @onclick="() => EditProfile(m)">Edit</button> }
@@ -117,12 +124,6 @@ else
                                 <label class="cs-field">Name<input @bind="_profile.Name" /></label>
                                 <label class="cs-field">Designation<input @bind="_profile.Designation" placeholder="e.g. Senior editor, DOP" /></label>
                                 <label class="cs-field">Phone<input type="tel" @bind="_profile.Phone" /></label>
-                                @if (CanManage)
-                                {
-                                    <label class="cs-field">Role
-                                        <select @bind="_profile.DepartmentId"><option value="">—</option>@foreach (var d in _team.Departments) { <option value="@d.Id">@d.Name</option> }</select>
-                                    </label>
-                                }
                             </div>
                             <div style="display:flex;gap:8px;justify-content:flex-end;margin:8px 0">
                                 <button class="cs-btn ghost sm" @onclick="() => _profile = null">Cancel</button>
@@ -139,7 +140,13 @@ else
 @code {
     [Parameter] public Guid? MemberId { get; set; }
 
-    private sealed class InviteForm { public string Name { get; set; } = ""; public string Email { get; set; } = ""; public AccountTier Tier { get; set; } = AccountTier.Creative; public Guid? DepartmentId { get; set; } public bool SendEmail { get; set; } = true; }
+    private sealed class InviteForm
+    {
+        public string Name { get; set; } = "";
+        public string Email { get; set; } = "";
+        public TeamRole? Role { get; set; }
+        public bool SendEmail { get; set; } = true;
+    }
     private sealed class ProfileForm
     {
         public Guid Id { get; init; }
@@ -190,9 +197,13 @@ else
     private async Task InviteAsync()
     {
         _busy = true;
+        var (tier, _) = _invite.Role switch
+        {
+            TeamRole.Owner => (AccountTier.Owner, 0), TeamRole.Manager => (AccountTier.Manager, 0), _ => (AccountTier.Creative, 0),
+        };
         var r = await Client.InviteMember.ExecuteAsync(new InviteRequestInput
         {
-            Email = _invite.Email.Trim(), DisplayName = _invite.Name.Trim(), Tier = _invite.Tier, DepartmentId = _invite.DepartmentId, SendEmail = _invite.SendEmail,
+            Email = _invite.Email.Trim(), DisplayName = _invite.Name.Trim(), Tier = tier, Role = _invite.Role, SendEmail = _invite.SendEmail,
         });
         if (await Run(r, _invite.SendEmail ? $"Invite emailed to {_invite.Email.Trim()}" : "Invite link ready"))
         {
@@ -209,6 +220,19 @@ else
         {
             _link = r.Data!.RenewInviteLink; _linkName = i.DisplayName;
         }
+    }
+
+    /// <summary>Managers move tier 3 people between boards; owners can also make someone a manager or owner.</summary>
+    private IEnumerable<TeamRole> RolesFor(ITeam_Members_Nodes m) =>
+        State.Can("AssignAdministrativeTier")
+            ? Enum.GetValues<TeamRole>()
+            : [TeamRole.Production, TeamRole.PostProduction, TeamRole.Both];
+
+    private async Task SetRoleAsync(ITeam_Members_Nodes m, TeamRole role)
+    {
+        var tierChange = Work.Tier(role) != Work.Tier(Work.RoleOf(m.Tier, m.WorkArea));
+        await Run(await Client.SetMemberRole.ExecuteAsync(m.Id, role),
+            tierChange ? $"{m.DisplayName} is now {Work.Label(role)}. They'll be asked to sign in again." : $"{m.DisplayName} is now {Work.Label(role)}");
     }
 
     private async Task RevokeAsync(Guid id) => await Run(await Client.RevokeInvitation.ExecuteAsync(id), "Invitation revoked");
@@ -235,7 +259,6 @@ else
         var input = new MemberProfileInput
         {
             DisplayName = p.Name, Designation = p.Designation, Phone = p.Phone,
-            DepartmentId = CanManage && p.DepartmentId != p.OriginalDepartmentId ? p.DepartmentId : null,
         };
         if (await Run(await Client.UpdateMemberProfile.ExecuteAsync(p.Id, input), "Profile saved")) _profile = null;
     }

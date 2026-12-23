@@ -19,8 +19,8 @@ public sealed class WorkTests(ApiFixture api) : IClassFixture<ApiFixture>
     {
         var owner = await api.RegisterAsync($"Work {tag}", "Owner", $"owner@{tag}.test");
         var manager = await api.InviteAndAcceptAsync(owner, "Mira Manager", $"mgr@{tag}.test", "Manager");
-        var editor = await api.InviteAndAcceptAsync(owner, "Eddie Editor", $"ed@{tag}.test", "Creative");
-        var dop = await api.InviteAndAcceptAsync(owner, "Dev DOP", $"dop@{tag}.test", "Creative");
+        var editor = await api.InviteAndAcceptAsync(owner, "Eddie Editor", $"ed@{tag}.test", "Creative", "PostProduction");
+        var dop = await api.InviteAndAcceptAsync(owner, "Dev DOP", $"dop@{tag}.test", "Creative", "Production");
         return (owner, manager, editor, dop);
     }
 
@@ -161,7 +161,7 @@ public sealed class WorkTests(ApiFixture api) : IClassFixture<ApiFixture>
         var (_, manager, editor, dop) = await TeamAsync("dash");
         var today = DateOnly.FromDateTime(DateTime.Today).ToString("yyyy-MM-dd");
         await manager.Gql(CreateTask, new { i = new { title = "Due now", phase = "POST_PRODUCTION", stage = "EDITING", dueDate = today, assigneeId = editor.MemberId } });
-        await manager.Gql(CreateTask, new { i = new { title = "Someone else's", phase = "POST_PRODUCTION", stage = "EDITING", dueDate = today, assigneeId = dop.MemberId } });
+        await manager.Gql(CreateTask, new { i = new { title = "Someone else's", phase = "POST_PRODUCTION", stage = "EDITING", dueDate = today, assigneeId = manager.MemberId } });
 
         const string Dash = "query { dashboard { tasksDueToday inEditing dueSoon { title } stages { label count } } }";
         var m = (await manager.Gql(Dash))["dashboard"]!;
@@ -196,5 +196,39 @@ public sealed class WorkTests(ApiFixture api) : IClassFixture<ApiFixture>
 
         var workspaces = await CreoSpace.Api.Jobs.ReminderSweepJob.LoadWorkspacesAsync(db, CancellationToken.None);
         Assert.Contains(workspaces, w => w.Hour == 9);
+    }
+
+    [Fact]
+    public async Task Every_new_member_gets_a_role_and_only_gets_work_that_fits_it()
+    {
+        var (owner, manager, editor, dop) = await TeamAsync("roles");
+        const string Invite = "mutation($i: InviteRequestInput!) { inviteMember(input: $i) { link } }";
+
+        // Tier 3 invitations must say which board(s); managers can't create managers.
+        Assert.Equal("VALIDATION", await manager.GqlError(Invite, new { i = new { email = "a@roles.test", displayName = "A", tier = "CREATIVE", sendEmail = false } }));
+        Assert.Equal("FORBIDDEN", await manager.GqlError(Invite, new { i = new { email = "b@roles.test", displayName = "B", role = "MANAGER", sendEmail = false } }));
+        await manager.Gql(Invite, new { i = new { email = "c@roles.test", displayName = "C", role = "PRODUCTION", sendEmail = false } });
+        var pending = (await manager.Gql("query { pendingInvitations { email tier workArea } }"))["pendingInvitations"]!.AsArray();
+        var c = pending.Single(p => p!["email"]!.GetValue<string>() == "c@roles.test")!;
+        Assert.Equal("CREATIVE", c["tier"]!.GetValue<string>());
+        Assert.Equal("PRODUCTION", c["workArea"]!.GetValue<string>());
+
+        // The editor (post-production) can't be given production work or film a shoot; the DOP can't edit.
+        Assert.Equal("VALIDATION", await manager.GqlError(CreateTask, new { i = new { title = "Recce", phase = "PRODUCTION", assigneeId = editor.MemberId } }));
+        Assert.Equal("VALIDATION", await manager.GqlError(CreateTask, new { i = new { title = "Cut", phase = "POST_PRODUCTION", assigneeId = dop.MemberId } }));
+        var date = DateOnly.FromDateTime(DateTime.Today.AddDays(1)).ToString("yyyy-MM-dd");
+        Assert.Equal("VALIDATION", await manager.GqlError(CreateShoot, new { i = new { title = "S", date, startTime = "09:00:00", cinematographerId = editor.MemberId } }));
+        // Managers can take either board.
+        await manager.Gql(CreateTask, new { i = new { title = "Recce", phase = "PRODUCTION", assigneeId = manager.MemberId } });
+
+        // Managers move tier 3 people between boards; only owners promote.
+        const string SetRole = "mutation($id: UUID!, $r: TeamRole!) { setMemberRole(memberId: $id, role: $r) { tier workArea } }";
+        var both = (await manager.Gql(SetRole, new { id = editor.MemberId, r = "BOTH" }))["setMemberRole"]!;
+        Assert.Equal("BOTH", both["workArea"]!.GetValue<string>());
+        await manager.Gql(CreateTask, new { i = new { title = "Recce 2", phase = "PRODUCTION", assigneeId = editor.MemberId } });
+        Assert.Equal("FORBIDDEN", await manager.GqlError(SetRole, new { id = editor.MemberId, r = "MANAGER" }));
+        var promoted = (await owner.Gql(SetRole, new { id = editor.MemberId, r = "MANAGER" }))["setMemberRole"]!;
+        Assert.Equal("MANAGER", promoted["tier"]!.GetValue<string>());
+        Assert.Equal("MANAGEMENT", promoted["workArea"]!.GetValue<string>());
     }
 }

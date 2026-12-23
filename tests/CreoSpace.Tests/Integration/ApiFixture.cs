@@ -56,9 +56,11 @@ public sealed class ApiFixture : WebApplicationFactory<Program>, IAsyncLifetime
     }
 
     /// <summary>Invite via the real endpoint, read the token from the captured email, accept it.</summary>
-    public async Task<Session> InviteAndAcceptAsync(Session inviter, string name, string email, string tier)
+    /// <summary>Invite and accept. Tier 3 people need a role; it defaults to Both (Production + Post-production).</summary>
+    public async Task<Session> InviteAndAcceptAsync(Session inviter, string name, string email, string tier, string? role = null)
     {
-        var res = await inviter.Http.PostAsJsonAsync("/api/auth/invite", new { email, displayName = name, tier, departmentId = (Guid?)null });
+        role ??= tier == "Creative" ? "Both" : null;
+        var res = await inviter.Http.PostAsJsonAsync("/api/auth/invite", new { email, displayName = name, tier, departmentId = (Guid?)null, role });
         res.EnsureSuccessStatusCode();
         var body = Email.Sent.Last(m => m.To == email.ToLowerInvariant()).Body;
         var token = Uri.UnescapeDataString(Regex.Match(body, "token=([^\"]+)").Groups[1].Value);

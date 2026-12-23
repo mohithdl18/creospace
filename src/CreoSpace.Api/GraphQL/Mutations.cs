@@ -51,6 +51,8 @@ public sealed class Mutations
 
     // ---- Team
     public Task<Member> UpdateMemberProfile(Guid memberId, MemberProfileInput input, MemberService s, CancellationToken ct) => s.UpdateProfileAsync(memberId, input, ct);
+    /// <summary>Production, Post-production or Both (tier 3), Manager (tier 2) or Owner (tier 1).</summary>
+    public Task<Member> SetMemberRole(Guid memberId, TeamRole role, MemberService s, CancellationToken ct) => s.SetRoleAsync(memberId, role, ct);
     public Task<Member> SetMemberTier(Guid memberId, AccountTier tier, MemberService s, CancellationToken ct) => s.SetTierAsync(memberId, tier, ct);
     public Task<Member> SetMemberActive(Guid memberId, bool active, MemberService s, CancellationToken ct) => s.SetActiveAsync(memberId, active, ct);
 

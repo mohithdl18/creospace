@@ -126,6 +126,7 @@ public sealed class ShootService(AppDbContext db, AccessGuard guard, TaskService
         if (!manager && !(guard.Has(Permission.RecordShootData) && shoot.CinematographerId == guard.MemberId))
             throw new ForbiddenException("Only the shoot's cinematographer or a manager can record its data.");
         if (input.CreateEditTask && !manager) throw new ForbiddenException("Only managers can create editing tasks.");
+        if (input.CreateEditTask && input.EditorId is { } editor) await TaskService.EnsureCanWorkOnAsync(db, editor, TaskPhase.PostProduction, ct);
         if (input.DataSizeGb is < 0 || input.CardCount is < 0) throw new ValidationException("Size and card count can't be negative.");
 
         shoot.DataLink = TaskService.CleanUrl(input.DataLink);
@@ -182,8 +183,7 @@ public sealed class ShootService(AppDbContext db, AccessGuard guard, TaskService
         if (i.Title.Trim().Length > 200) throw new ValidationException("Title is too long.");
         if (i.EndTime is { } end && end <= i.StartTime) throw new ValidationException("End time must be after the start time.");
         if (i.ClientId is { } c && !await db.Clients.AnyAsync(x => x.Id == c, ct)) throw new NotFoundException("Client", c);
-        if (i.CinematographerId is { } m && !await db.Members.AnyAsync(x => x.Id == m && x.IsActive, ct))
-            throw new ValidationException("The cinematographer isn't an active member of this workspace.");
+        if (i.CinematographerId is { } m) await TaskService.EnsureCanWorkOnAsync(db, m, TaskPhase.Production, ct);
     }
 
     private Task NotifyScheduleAsync(Shoot s, Guid memberId, string what, CancellationToken ct) =>
