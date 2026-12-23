@@ -278,7 +278,8 @@ public sealed class AuthService(
     public async Task<InviteResult> InviteAsync(InviteRequest r, string acceptUrlBase, CancellationToken ct)
     {
         guard.Require(Permission.ManageMembers);
-        if (r.Tier == AccountTier.Owner) guard.Require(Permission.AssignAdministrativeTier);
+        // Managers invite Creatives (tier 3); only Owners invite Managers and Owners.
+        if (r.Tier != AccountTier.Creative) guard.Require(Permission.AssignAdministrativeTier);
         if (string.IsNullOrWhiteSpace(r.DisplayName)) throw new ValidationException("Name is required.");
         var emailNorm = r.Email.Trim().ToLowerInvariant();
         if (!System.Net.Mail.MailAddress.TryCreate(emailNorm, out _)) throw new ValidationException("Enter a valid email address. It becomes their sign-in.");
@@ -317,7 +318,7 @@ public sealed class AuthService(
         guard.Require(Permission.ManageMembers);
         var invite = await db.Invitations.FirstOrDefaultAsync(i => i.Id == invitationId && i.AcceptedAtUtc == null, ct)
                      ?? throw new NotFoundException("Invitation", invitationId);
-        if (invite.Tier == AccountTier.Owner) guard.Require(Permission.AssignAdministrativeTier);
+        if (invite.Tier != AccountTier.Creative) guard.Require(Permission.AssignAdministrativeTier);
         var raw = NewToken();
         invite.TokenHash = Hash(raw);
         invite.ExpiresAtUtc = Now.AddDays(7);

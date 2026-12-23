@@ -66,19 +66,22 @@ public sealed class InviteLinkTests(ApiFixture api) : IClassFixture<ApiFixture>
     }
 
     [Fact]
-    public async Task Existing_logins_must_prove_their_password_and_only_owners_issue_links()
+    public async Task Existing_logins_must_prove_their_password_and_managers_only_invite_tier_3()
     {
         var other = await api.RegisterAsync("Elsewhere", "Sam", "sam@elsewhere.test");
         var owner = await api.RegisterAsync("Second Co", "Owner", "owner@second.test");
         var manager = await api.InviteAndAcceptAsync(owner, "Mgr", "mgr@second.test", "Manager");
 
-        Assert.Equal("FORBIDDEN", await manager.GqlError(Invite, new { i = new { email = "x@second.test", displayName = "X", tier = "CREATIVE", sendEmail = false } }));
+        // Managers (tier 2) invite tier 3; only owners invite managers or owners.
+        Assert.Equal("FORBIDDEN", await manager.GqlError(Invite, new { i = new { email = "x@second.test", displayName = "X", tier = "MANAGER", sendEmail = false } }));
+        var byManager = (await manager.Gql(Invite, new { i = new { email = "y@second.test", displayName = "Y", tier = "CREATIVE", sendEmail = false } }))["inviteMember"]!;
+        Assert.Contains("token=", byManager["link"]!.GetValue<string>());
+        var managerInvite = (await owner.Gql(Invite, new { i = new { email = "m2@second.test", displayName = "M2", tier = "MANAGER", sendEmail = false } }))["inviteMember"]!;
+        Assert.Equal("FORBIDDEN", await manager.GqlError(Renew, new { id = managerInvite["invitationId"]!.GetValue<Guid>(), e = false }));
         Assert.Equal("VALIDATION", await owner.GqlError(Invite, new { i = new { email = "not-an-email", displayName = "X", tier = "CREATIVE", sendEmail = false } }));
 
         var r = (await owner.Gql(Invite, new { i = new { email = "sam@elsewhere.test", displayName = "Sam", tier = "CREATIVE", sendEmail = true } }))["inviteMember"]!;
         Assert.True(r["emailed"]!.GetValue<bool>());
-        var id = r["invitationId"]!.GetValue<Guid>();
-        Assert.Equal("FORBIDDEN", await manager.GqlError(Renew, new { id, e = false }));
 
         var link = r["link"]!.GetValue<string>();
         var browser = api.CreateClient();

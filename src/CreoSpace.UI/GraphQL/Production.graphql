@@ -1,45 +1,26 @@
-query CalendarFeed($from: DateTime!, $to: DateTime!, $members: [UUID!], $clientId: UUID, $departmentId: UUID, $kinds: [CalendarItemKind!]) {
-  calendar(fromUtc: $from, toUtc: $to, memberIds: $members, clientId: $clientId, departmentId: $departmentId, kinds: $kinds) {
-    id kind title startUtc endUtc allDay status clientId projectId memberIds deepLink isOverdue
+query ShootList($where: ShootFilterInput, $order: [ShootSortInput!]) {
+  shoots(first: 300, where: $where, order: $order) {
+    nodes { ...ShootRow }
   }
 }
 
-query CalendarLookups {
-  members(first: 200, where: { isActive: { eq: true } }) { nodes { id displayName departmentId } }
-  clients(first: 200) { nodes { id businessName } }
-  departments { id name }
+fragment ShootRow on Shoot {
+  id title date startTime endTime location status moodboardUrl notes version
+  clientId client { businessName }
+  cinematographerId cinematographer { displayName }
+  hasData dataReceivedAtUtc dataLink dataSizeGb cardCount backupDone dataNotes
+  dataReceivedBy { displayName }
 }
 
-query CalendarEventDetail($id: UUID!) {
-  calendarEvent(id: $id) { id title type startUtc endUtc allDay location instructions clientId projectId participantIds reminderMinutesBefore }
-}
-
-mutation SaveCalendarEvent($id: UUID, $input: CalendarEventInput!) { saveCalendarEvent(id: $id, input: $input) { id } }
-mutation DeleteCalendarEvent($id: UUID!) { deleteCalendarEvent(id: $id) }
-
-query EditorSchedule($from: LocalDate!, $to: LocalDate!) {
-  editingAssignments(first: 300, where: { status: { nin: [DELIVERED] } }, order: [{ deadlineUtc: ASC }]) {
-    nodes {
-      id code deliverableTitle status editorId startUtc deadlineUtc estimatedHours version editingType aspectRatio
-      task { key title project { key } client { businessName } }
-    }
+# The view-only shoot calendar (colour per cinematographer).
+query ShootCalendar($from: LocalDate!, $to: LocalDate!) {
+  shoots(first: 500, where: { date: { gte: $from, lte: $to }, status: { neq: CANCELLED } }, order: [{ date: ASC }, { startTime: ASC }]) {
+    nodes { id title date startTime location cinematographerId cinematographer { displayName } client { businessName } status }
   }
-  members(first: 200, where: { isActive: { eq: true } }) { nodes { id displayName specialisation tier dailyCapacityHours } }
-  workload(from: $from, to: $to) { memberId displayName capacityHours committedHours utilisationPercent state }
 }
 
-mutation AssignEdit($id: UUID!, $input: EditingUpdateInput!, $version: Long) {
-  updateEditingAssignment(id: $id, input: $input, expectedVersion: $version) { id editorId status version }
-}
-
-query WorkloadRange($from: LocalDate!, $to: LocalDate!, $departmentId: UUID) {
-  workload(from: $from, to: $to, departmentId: $departmentId) {
-    memberId displayName department capacityHours committedHours leaveHours activeTasks overdueTasks utilisationPercent state
-  }
-  departments { id name }
-}
-
-query EquipmentList { allEquipment { id name category serialNumber isActive } }
-mutation SaveEquipment($id: UUID, $name: String!, $category: String, $serial: String, $active: Boolean!) {
-  saveEquipment(id: $id, name: $name, category: $category, serialNumber: $serial, isActive: $active) { id }
-}
+mutation CreateShoot($input: ShootInput!) { createShoot(input: $input) { id } }
+mutation UpdateShoot($id: UUID!, $input: ShootInput!, $version: Long) { updateShoot(id: $id, input: $input, expectedVersion: $version) { id } }
+mutation SetShootStatus($id: UUID!, $status: ShootStatus!) { setShootStatus(id: $id, status: $status) { id status } }
+mutation RecordShootData($id: UUID!, $input: ShootDataInput!) { recordShootData(id: $id, input: $input) { id } }
+mutation DeleteShoot($id: UUID!) { deleteShoot(id: $id) }

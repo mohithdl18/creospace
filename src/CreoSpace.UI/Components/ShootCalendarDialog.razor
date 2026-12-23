@@ -1,0 +1,73 @@
+@inject ICreoSpaceClient Client
+
+<MudDialog>
+    <DialogContent>
+        <div class="cs-toolbar" style="margin-bottom:10px">
+            <button class="cs-icon-btn" @onclick="() => StepAsync(-1)" aria-label="Previous month"><MudIcon Icon="@Icons.Material.Outlined.ChevronLeft" Size="Size.Small" /></button>
+            <b style="font-weight:500;min-width:140px;text-align:center">@_month.ToString("MMMM yyyy")</b>
+            <button class="cs-icon-btn" @onclick="() => StepAsync(1)" aria-label="Next month"><MudIcon Icon="@Icons.Material.Outlined.ChevronRight" Size="Size.Small" /></button>
+            <div class="cs-topbar-spacer"></div>
+            <div class="cs-legend" style="flex-wrap:wrap">
+                @foreach (var p in _people) { <span><span class="cs-person-dot" style="background:@Work.PersonColour(p.Id, _order)"></span>@p.Name</span> }
+                @if (_shoots.Any(s => s.CinematographerId is null)) { <span><span class="cs-person-dot" style="background:#9CA3AF"></span>Unassigned</span> }
+            </div>
+        </div>
+        <div class="cs-cal">
+            @foreach (var d in new[] { "Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun" }) { <div class="cs-cal-dow">@d</div> }
+            @for (var i = 0; i < 42; i++)
+            {
+                var day = _start.AddDays(i);
+                <div class="cs-cal-cell @(day.Month != _month.Month ? "out" : "") @(day == Work.Today ? "today" : "")" style="min-height:86px">
+                    <div class="cs-cal-date">@day.Day</div>
+                    @foreach (var s in _shoots.Where(s => s.Date == day))
+                    {
+                        <div class="cs-cal-item person" style="--p:@Work.PersonColour(s.CinematographerId, _order)"
+                             title="@($"{Work.Time(s.StartTime)} · {s.Title}{(s.Client is { } c ? $" · {c.BusinessName}" : "")}{(s.Cinematographer is { } m ? $" · {m.DisplayName}" : "")}{(s.Location is { } l ? $" · {l}" : "")}")">
+                            <span class="t">@Work.Time(s.StartTime)</span><span class="n">@s.Title</span>
+                        </div>
+                    }
+                </div>
+            }
+        </div>
+        @if (_loading) { <div class="cs-card-sub" style="margin-top:8px">Loading…</div> }
+        <div class="cs-card-sub" style="margin-top:10px">View only · hover a shoot for details. Schedule or change shoots from the Production list.</div>
+    </DialogContent>
+    <DialogActions>
+        <button class="cs-btn dark" @onclick="() => Dialog.Close()">Close</button>
+    </DialogActions>
+</MudDialog>
+
+@code {
+    [CascadingParameter] private IMudDialogInstance Dialog { get; set; } = default!;
+
+    private DateOnly _month = new(Work.Today.Year, Work.Today.Month, 1);
+    private IReadOnlyList<IShootCalendar_Shoots_Nodes> _shoots = [];
+    private List<(Guid Id, string Name)> _people = [];
+    private List<Guid> _order = [];
+    private bool _loading;
+    private DateOnly _start => Work.WeekStart(_month);
+
+    protected override async Task OnInitializedAsync()
+    {
+        // Colours follow the team list (alphabetical), so each cinematographer keeps the same colour every month.
+        var lookups = await Client.Lookups.ExecuteAsync();
+        _order = (lookups.Data?.Members?.Nodes ?? []).Select(m => m.Id).ToList();
+        await LoadAsync();
+    }
+
+    private async Task LoadAsync()
+    {
+        _loading = true;
+        var r = await Client.ShootCalendar.ExecuteAsync(_start, _start.AddDays(41));
+        _shoots = r.Data?.Shoots?.Nodes ?? [];
+        _people = _shoots.Where(s => s.CinematographerId is not null).GroupBy(s => s.CinematographerId!.Value)
+            .Select(g => (g.Key, g.First().Cinematographer?.DisplayName ?? "Someone")).OrderBy(p => p.Item2).ToList();
+        _loading = false;
+    }
+
+    private async Task StepAsync(int dir)
+    {
+        _month = _month.AddMonths(dir);
+        await LoadAsync();
+    }
+}

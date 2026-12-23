@@ -1,0 +1,132 @@
+@inject ICreoSpaceClient Client
+@inject AppState State
+@inject ISnackbar Snackbar
+@inject IDialogService Dialogs
+
+<MudDialog>
+    <DialogContent>
+        @if (_loading) { <div class="cs-skeleton" style="height:320px"></div> }
+        else
+        {
+            <div class="cs-form-grid">
+                <label class="cs-field full">Shoot title *<input @bind="_f.Title" @bind:event="oninput" maxlength="200" disabled="@(!_manage)" placeholder="e.g. Trisara – villa walkthrough" /></label>
+                <label class="cs-field">Client
+                    <select @bind="_f.ClientId" disabled="@(!_manage)"><option value="">No client</option>@foreach (var c in _clients) { <option value="@c.Id">@c.BusinessName</option> }</select>
+                </label>
+                <label class="cs-field">Cinematographer
+                    <select @bind="_f.CinematographerId" disabled="@(!_manage)"><option value="">Not assigned yet</option>@foreach (var m in _members) { <option value="@m.Id">@m.DisplayName@(m.Designation is { } d ? $" · {d}" : "")</option> }</select>
+                </label>
+                <label class="cs-field">Date *<input type="date" @bind="_f.Date" disabled="@(!_manage)" /></label>
+                <div style="display:grid;grid-template-columns:1fr 1fr;gap:8px">
+                    <label class="cs-field">Start *<input type="time" @bind="_f.Start" disabled="@(!_manage)" /></label>
+                    <label class="cs-field">End<input type="time" @bind="_f.End" disabled="@(!_manage)" /></label>
+                </div>
+                <label class="cs-field full">Location<input @bind="_f.Location" maxlength="300" disabled="@(!_manage)" placeholder="Address or Google Maps link" /></label>
+                <label class="cs-field full">Moodboard link<input @bind="_f.Moodboard" disabled="@(!_manage)" placeholder="Pinterest, Canva, Drive…" /></label>
+                <label class="cs-field full">Notes for the crew<textarea @bind="_f.Notes" rows="3" disabled="@(!_manage)"></textarea></label>
+                @if (ShootId is null)
+                {
+                    <label class="cs-switch full"><input type="checkbox" @bind="_f.AddToBoard" /> Add a card to the Production board (in Moodboard, assigned to the cinematographer)</label>
+                }
+                else if (_f.Moodboard is { Length: > 0 } mb)
+                {
+                    <div class="full"><a class="cs-btn ghost sm" href="@mb" target="_blank" rel="noopener"><MudIcon Icon="@Icons.Material.Outlined.OpenInNew" Size="Size.Small" />Open moodboard</a></div>
+                }
+                @if (_error is not null) { <div class="cs-error full">@_error</div> }
+            </div>
+        }
+    </DialogContent>
+    <DialogActions>
+        @if (ShootId is not null && _manage)
+        {
+            <button class="cs-btn ghost" style="color:var(--cs-danger);margin-right:auto" disabled="@_busy" @onclick="DeleteAsync">Delete</button>
+        }
+        <button class="cs-btn ghost" @onclick="() => Dialog.Cancel()">@(_manage ? "Cancel" : "Close")</button>
+        @if (_manage)
+        {
+            <button class="cs-btn dark" disabled="@(_busy || string.IsNullOrWhiteSpace(_f.Title) || _f.Date is null || _f.Start is null)" @onclick="SaveAsync">@(ShootId is null ? "Schedule shoot" : "Save")</button>
+        }
+    </DialogActions>
+</MudDialog>
+
+@code {
+    private sealed class Form
+    {
+        public string Title { get; set; } = "";
+        public Guid? ClientId { get; set; }
+        public Guid? CinematographerId { get; set; }
+        public DateTime? Date { get; set; }
+        public TimeOnly? Start { get; set; } = new(9, 0);
+        public TimeOnly? End { get; set; }
+        public string? Location { get; set; }
+        public string? Moodboard { get; set; }
+        public string? Notes { get; set; }
+        public bool AddToBoard { get; set; } = true;
+    }
+
+    [CascadingParameter] private IMudDialogInstance Dialog { get; set; } = default!;
+    [Parameter] public Guid? ShootId { get; set; }
+    [Parameter] public DateOnly? Date { get; set; }
+
+    private readonly Form _f = new();
+    private IReadOnlyList<ILookups_Clients_Nodes> _clients = [];
+    private IReadOnlyList<ILookups_Members_Nodes> _members = [];
+    private long? _version;
+    private string? _error;
+    private bool _loading = true, _busy;
+    private bool _manage => State.Can("ManageShoots");
+
+    protected override async Task OnInitializedAsync()
+    {
+        _f.Date = (Date ?? Work.Today.AddDays(1)).ToDateTime(TimeOnly.MinValue);
+        var lookups = await Client.Lookups.ExecuteAsync();
+        if (!lookups.IsErrorResult())
+        {
+            _clients = lookups.Data!.Clients?.Nodes ?? [];
+            _members = lookups.Data.Members?.Nodes ?? [];
+        }
+        if (ShootId is { } id)
+        {
+            var r = await Client.ShootList.ExecuteAsync(new ShootFilterInput { Id = new UuidOperationFilterInput { Eq = id } }, null);
+            if (r.Data?.Shoots?.Nodes?.FirstOrDefault() is { } s)
+            {
+                _f.Title = s.Title; _f.ClientId = s.ClientId; _f.CinematographerId = s.CinematographerId;
+                _f.Date = s.Date.ToDateTime(TimeOnly.MinValue); _f.Start = s.StartTime; _f.End = s.EndTime;
+                _f.Location = s.Location; _f.Moodboard = s.MoodboardUrl; _f.Notes = s.Notes; _version = s.Version;
+            }
+            else _error = r.Errors.FirstOrDefault()?.Message ?? "This shoot no longer exists.";
+        }
+        _loading = false;
+    }
+
+    private async Task SaveAsync()
+    {
+        _busy = true; _error = null;
+        var input = new ShootInput
+        {
+            Title = _f.Title.Trim(), ClientId = _f.ClientId, CinematographerId = _f.CinematographerId,
+            Date = DateOnly.FromDateTime(_f.Date!.Value), StartTime = _f.Start!.Value,
+            EndTime = _f.End, Location = _f.Location, MoodboardUrl = _f.Moodboard, Notes = _f.Notes,
+            AddToBoard = ShootId is null && _f.AddToBoard,
+        };
+        IReadOnlyList<IClientError> errors = ShootId is { } id
+            ? (await Client.UpdateShoot.ExecuteAsync(id, input, _version)).Errors
+            : (await Client.CreateShoot.ExecuteAsync(input)).Errors;
+        _busy = false;
+        if (errors.Count > 0) { _error = errors[0].Message; return; }
+        Snackbar.Add(ShootId is null ? "Shoot scheduled — the crew has been notified" : "Shoot saved", Severity.Success);
+        Dialog.Close(DialogResult.Ok(true));
+    }
+
+    private async Task DeleteAsync()
+    {
+        var ok = await Dialogs.ShowMessageBoxAsync("Delete shoot?", $"{_f.Title} will be removed. Its board cards stay.", yesText: "Delete", cancelText: "Keep");
+        if (ok != true) return;
+        _busy = true;
+        var r = await Client.DeleteShoot.ExecuteAsync(ShootId!.Value);
+        _busy = false;
+        if (r.IsErrorResult()) { _error = r.Errors[0].Message; return; }
+        Snackbar.Add("Shoot deleted", Severity.Success);
+        Dialog.Close(DialogResult.Ok(true));
+    }
+}

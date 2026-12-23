@@ -1,0 +1,311 @@
+@page "/tasks"
+@page "/board"
+@page "/my-tasks"
+@inject ICreoSpaceClient Client
+@inject AppState State
+@inject RealtimeClient Realtime
+@inject ISnackbar Snackbar
+@inject IDialogService Dialogs
+@inject NavigationManager Nav
+@implements IDisposable
+
+<PageHeader Title="Tasks board" Crumb="@Work.Label(_phase)" />
+
+<div class="cs-toolbar">
+    <div class="cs-seg" role="group" aria-label="Board">
+        @foreach (var p in new[] { TaskPhase.Production, TaskPhase.PostProduction })
+        {
+            <button class="@(_phase == p ? "active" : "")" @onclick="() => SwitchAsync(p)" aria-pressed="@(_phase == p)">
+                <span class="cs-swatch @Work.CssClass(p)"></span>@Work.Label(p)
+                @if (_phase == p && _cards is not null) { <span class="n">@Visible.Count(c => !c.Done)</span> }
+            </button>
+        }
+    </div>
+    <select @bind="_clientFilter" aria-label="Client">
+        <option value="">All clients</option>
+        @foreach (var c in _clients) { <option value="@c.Id">@c.BusinessName</option> }
+    </select>
+    @if (State.Can("ViewAllWork"))
+    {
+        <select @bind="_personFilter" aria-label="Person">
+            <option value="">Everyone</option>
+            <option value="@State.Me?.Member.Id">Assigned to me</option>
+            <option value="none">Unassigned</option>
+            @foreach (var m in _members.Where(m => m.Id != State.Me?.Member.Id)) { <option value="@m.Id">@m.DisplayName</option> }
+        </select>
+    }
+    <label class="cs-search" style="width:220px;height:40px">
+        <MudIcon Icon="@Icons.Material.Outlined.FilterList" Size="Size.Small" />
+        <input placeholder="Filter cards" @bind="_filter" @bind:event="oninput" aria-label="Filter cards" />
+    </label>
+    <div class="cs-topbar-spacer"></div>
+    @if (State.Can("ManageTasks"))
+    {
+        <button class="cs-btn dark" @onclick="() => NewAsync(null)"><MudIcon Icon="@Icons.Material.Filled.Add" Size="Size.Small" />New task</button>
+    }
+</div>
+
+@if (_error is not null)
+{
+    <div class="cs-error">@_error <button class="cs-btn ghost sm" @onclick="LoadAsync">Retry</button></div>
+}
+else if (_cards is null)
+{
+    <div class="cs-board">@for (var i = 0; i < 4; i++) { <div class="cs-col cs-skeleton" style="height:420px"></div> }</div>
+}
+else
+{
+    @if (!State.Can("ViewAllWork"))
+    {
+        <div class="cs-card-sub" style="margin:-4px 0 10px">You see the cards assigned to you. Drag them across as you work.</div>
+    }
+    <MudDropContainer T="Card" @ref="_container" Items="Visible" ItemsSelector="@((c, zone) => c.Stage.ToString() == zone)"
+                      ItemDropped="OnDroppedAsync" ItemDisabled="@(c => !CanMove(c))" Class="@($"cs-board {Work.CssClass(_phase)}")" ApplyDropClassesOnDragStarted="true">
+        <ChildContent>
+            @foreach (var s in Work.Stages(_phase))
+            {
+                var count = Visible.Count(c => c.Stage == s);
+                <div class="cs-col">
+                    <div class="cs-col-head">
+                        <span class="cs-col-title">@Work.Label(s)</span>
+                        <span class="cs-col-count">@count</span>
+                        @if (State.Can("ManageTasks"))
+                        {
+                            <button class="cs-icon-btn" style="width:28px;height:28px;border:0;background:transparent" @onclick="() => NewAsync(s)" aria-label="Add a card to @Work.Label(s)" title="Add a card here">
+                                <MudIcon Icon="@Icons.Material.Outlined.Add" Style="font-size:16px" />
+                            </button>
+                        }
+                    </div>
+                    <MudDropZone T="Card" Identifier="@s.ToString()" Class="cs-col-body" AllowReorder="true" />
+                </div>
+            }
+        </ChildContent>
+        <ItemRenderer>
+            <div class="cs-task @(context.Done ? "done" : "") @(context.Pending ? "cs-skeleton" : "")" @onclick="() => OpenAsync(context.Id)"
+                 tabindex="0" role="button" aria-label="Open @context.Key" @onkeydown="e => OpenOnKeyAsync(e, context.Id)">
+                <div class="cs-task-key">
+                    <span class="cs-prio @context.Priority" title="@Format.Enum(context.Priority) priority"></span>
+                    @context.Key
+                    @if (context.ShootId is not null) { <MudIcon Icon="@Icons.Material.Outlined.Videocam" Style="font-size:14px" title="From a scheduled shoot" /> }
+                    <span style="flex:1"></span>
+                    @if (CanMove(context) || State.Can("ManageTasks"))
+                    {
+                        <span @onclick:stopPropagation="true">
+                            <MudMenu Icon="@Icons.Material.Outlined.MoreHoriz" Size="Size.Small" Dense="true" AnchorOrigin="Origin.BottomRight" TransformOrigin="Origin.TopRight" AriaLabel="Card actions" Class="cs-card-menu">
+                                <div class="cs-card-sub" style="padding:6px 16px">Move to…</div>
+                                @foreach (var target in Work.Stages(_phase).Where(x => x != context.Stage))
+                                {
+                                    <MudMenuItem OnClick="() => MoveAsync(context, target, null, null)">@Work.Label(target)</MudMenuItem>
+                                }
+                                @if (State.Can("ManageTasks"))
+                                {
+                                    <MudDivider />
+                                    <MudMenuItem Icon="@Icons.Material.Outlined.Delete" IconColor="Color.Error" OnClick="() => DeleteAsync(context)">Delete</MudMenuItem>
+                                }
+                            </MudMenu>
+                        </span>
+                    }
+                </div>
+                <div class="cs-task-title">@context.Title</div>
+                @if (context.ClientName is not null || context.Link is not null)
+                {
+                    <div class="cs-task-meta">
+                        @if (context.ClientName is { } cn) { <span class="cs-chip">@cn</span> }
+                        @if (context.Link is { } link)
+                        {
+                            <a class="cs-chip cs-link-chip" href="@link" target="_blank" rel="noopener" @onclick:stopPropagation="true"><MudIcon Icon="@Icons.Material.Outlined.Link" Style="font-size:13px" />Link</a>
+                        }
+                    </div>
+                }
+                <div class="cs-task-foot">
+                    <span class="cs-task-meta">
+                        @if (context.DueDate is { } due)
+                        {
+                            var overdue = due < Work.Today && !context.Done;
+                            <span style="@(overdue ? "color:#DC2626;font-weight:500" : "")">
+                                <MudIcon Icon="@Icons.Material.Outlined.Event" Style="font-size:13px;vertical-align:-2px" /> @Work.Due(due, Work.Today)
+                            </span>
+                        }
+                    </span>
+                    @if (context.AssigneeName is { } an) { <span class="cs-avatar xs" title="@an">@Format.Initials(an)</span> }
+                    else if (State.Can("ManageTasks")) { <span class="cs-card-sub" style="font-size:.6875rem">Unassigned</span> }
+                </div>
+            </div>
+        </ItemRenderer>
+    </MudDropContainer>
+}
+
+@code {
+    private sealed class Card
+    {
+        public Guid Id { get; init; }
+        public string Key { get; init; } = "";
+        public string Title { get; set; } = "";
+        public TaskStage Stage { get; set; }
+        public double Rank { get; set; }
+        public Priority Priority { get; set; }
+        public DateOnly? DueDate { get; set; }
+        public string? Link { get; set; }
+        public Guid? ShootId { get; set; }
+        public Guid? ClientId { get; set; }
+        public string? ClientName { get; set; }
+        public Guid? AssigneeId { get; set; }
+        public string? AssigneeName { get; set; }
+        public bool Pending { get; set; }
+        public bool Done => Work.IsFinal(Stage);
+    }
+
+    [SupplyParameterFromQuery(Name = "task")] public Guid? TaskParam { get; set; }
+    [SupplyParameterFromQuery(Name = "phase")] public string? PhaseParam { get; set; }
+
+    private TaskPhase _phase = TaskPhase.Production;
+    private List<Card>? _cards;
+    private IReadOnlyList<ILookups_Clients_Nodes> _clients = [];
+    private IReadOnlyList<ILookups_Members_Nodes> _members = [];
+    private string _clientFilter = "", _personFilter = "", _filter = "";
+    private string? _error;
+    private MudDropContainer<Card>? _container;
+    private System.Threading.Timer? _debounce;
+
+    private IEnumerable<Card> Visible => (_cards ?? []).Where(c =>
+        (_clientFilter == "" || c.ClientId?.ToString() == _clientFilter) &&
+        (_personFilter == "" || (_personFilter == "none" ? c.AssigneeId is null : c.AssigneeId?.ToString() == _personFilter)) &&
+        (_filter.Length == 0 || c.Title.Contains(_filter, StringComparison.OrdinalIgnoreCase) || c.Key.Contains(_filter, StringComparison.OrdinalIgnoreCase)
+                             || (c.ClientName?.Contains(_filter, StringComparison.OrdinalIgnoreCase) ?? false)))
+        .OrderBy(c => c.Rank);
+
+    private bool CanMove(Card c) => State.Can("ManageTasks") || (c.AssigneeId == State.Me?.Member.Id && State.Can("UpdateOwnTask"));
+
+    protected override async Task OnInitializedAsync()
+    {
+        if (PhaseParam is "post" or "postproduction") _phase = TaskPhase.PostProduction;
+        Realtime.WorkChanged += OnWorkChanged;
+        Realtime.Reconnected += OnReconnected;
+        var lookups = await Client.Lookups.ExecuteAsync();
+        if (!lookups.IsErrorResult())
+        {
+            _clients = lookups.Data!.Clients?.Nodes ?? [];
+            _members = lookups.Data.Members?.Nodes ?? [];
+        }
+        if (TaskParam is { } open)
+        {
+            var t = await Client.TaskById.ExecuteAsync(open);
+            if (t.Data?.Task is { } task) _phase = task.Phase;
+        }
+        await LoadAsync();
+        if (TaskParam is { } id) await OpenAsync(id);
+    }
+
+    private async Task LoadAsync()
+    {
+        _error = null;
+        var r = await Client.BoardTasks.ExecuteAsync(_phase);
+        if (r.IsErrorResult()) { _error = r.Errors[0].Message; return; }
+        _cards = (r.Data!.Tasks?.Nodes ?? []).Select(t => new Card
+        {
+            Id = t.Id, Key = t.Key, Title = t.Title, Stage = t.Stage, Rank = t.Rank, Priority = t.Priority, DueDate = t.DueDate, Link = t.Link,
+            ShootId = t.ShootId, ClientId = t.ClientId, ClientName = t.Client?.BusinessName, AssigneeId = t.AssigneeId, AssigneeName = t.Assignee?.DisplayName,
+        }).ToList();
+        StateHasChanged();
+        _container?.Refresh();
+    }
+
+    private async Task SwitchAsync(TaskPhase p)
+    {
+        if (_phase == p) return;
+        _phase = p;
+        _cards = null;
+        Nav.NavigateTo(p == TaskPhase.PostProduction ? "/tasks?phase=post" : "/tasks", replace: true);
+        await LoadAsync();
+    }
+
+    private async Task OnDroppedAsync(MudItemDropInfo<Card> drop)
+    {
+        if (drop.Item is null || !Enum.TryParse<TaskStage>(drop.DropzoneIdentifier, out var stage)) return;
+        var column = Visible.Where(c => c.Stage == stage && c.Id != drop.Item.Id).ToList();
+        var index = Math.Clamp(drop.IndexInZone, 0, column.Count);
+        await MoveAsync(drop.Item, stage, index > 0 ? column[index - 1] : null, index < column.Count ? column[index] : null);
+    }
+
+    private async Task MoveAsync(Card card, TaskStage stage, Card? above, Card? below)
+    {
+        var (oldStage, oldRank) = (card.Stage, card.Rank);
+        card.Stage = stage;
+        card.Rank = (above?.Rank, below?.Rank) switch
+        {
+            (null, null) => (_cards ?? []).Where(c => c.Stage == stage && c != card).Select(c => c.Rank).DefaultIfEmpty(0).Max() + 1024,
+            (null, { } b) => b - 1,
+            ({ } a, null) => a + 1,
+            ({ } a, { } b) => (a + b) / 2,
+        };
+        card.Pending = true;
+        _container?.Refresh();
+
+        var r = await Client.MoveTask.ExecuteAsync(new MoveTaskInput { TaskId = card.Id, Stage = stage, AboveTaskId = above?.Id, BelowTaskId = below?.Id });
+        card.Pending = false;
+        if (r.IsErrorResult())
+        {
+            (card.Stage, card.Rank) = (oldStage, oldRank);
+            Snackbar.Add(r.Errors[0].Message, Severity.Error);
+        }
+        else
+        {
+            card.Rank = r.Data!.MoveTask.Rank;
+            if (oldStage != stage && Work.IsFinal(stage)) Snackbar.Add($"{card.Key} done", Severity.Success);
+        }
+        _container?.Refresh();
+        StateHasChanged();
+    }
+
+    private async Task OpenOnKeyAsync(KeyboardEventArgs e, Guid id)
+    {
+        if (e.Key is "Enter" or " ") await OpenAsync(id);
+    }
+
+    private async Task NewAsync(TaskStage? stage)
+    {
+        var dialog = await Dialogs.ShowAsync<TaskDialog>("New task", new DialogParameters<TaskDialog>
+        {
+            { x => x.Phase, _phase },
+            { x => x.Stage, stage },
+            { x => x.ClientId, Guid.TryParse(_clientFilter, out var c) ? c : null },
+        });
+        if (await dialog.Result is { Canceled: false }) await LoadAsync();
+    }
+
+    private async Task OpenAsync(Guid id)
+    {
+        var card = _cards?.FirstOrDefault(c => c.Id == id);
+        var dialog = await Dialogs.ShowAsync<TaskDialog>(card is null ? "Task" : $"{card.Key} · {Work.Label(card.Stage)}",
+            new DialogParameters<TaskDialog> { { x => x.TaskId, id } });
+        if (await dialog.Result is { Canceled: false }) await LoadAsync();
+    }
+
+    private async Task DeleteAsync(Card card)
+    {
+        var ok = await Dialogs.ShowMessageBoxAsync("Delete task?", $"{card.Key} · {card.Title} will be removed from the board.", yesText: "Delete", cancelText: "Keep");
+        if (ok != true) return;
+        var r = await Client.DeleteTask.ExecuteAsync(card.Id);
+        if (r.IsErrorResult()) { Snackbar.Add(r.Errors[0].Message, Severity.Error); return; }
+        _cards?.Remove(card);
+        _container?.Refresh();
+        Snackbar.Add($"{card.Key} deleted", Severity.Success);
+    }
+
+    // Someone else changed something: reload after a short pause (several changes often arrive together).
+    private void OnWorkChanged(WorkChangedEvent e)
+    {
+        if (e.ChangedByMemberId == State.Me?.Member.Id || e.Kind == "reminder") return;
+        _debounce?.Dispose();
+        _debounce = new System.Threading.Timer(_ => InvokeAsync(LoadAsync), null, 600, Timeout.Infinite);
+    }
+
+    private void OnReconnected() => InvokeAsync(LoadAsync);
+
+    public void Dispose()
+    {
+        Realtime.WorkChanged -= OnWorkChanged;
+        Realtime.Reconnected -= OnReconnected;
+        _debounce?.Dispose();
+    }
+}

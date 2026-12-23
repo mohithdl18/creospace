@@ -16,7 +16,7 @@ query GlobalSearch($term: String!) {
 }
 
 query Notifications {
-  notifications(first: 40) {
+  notifications(first: 60) {
     nodes { id title body deepLink category isPriority readAtUtc createdAtUtc }
   }
   unreadNotificationCount
@@ -24,4 +24,10 @@ query Notifications {
 
 mutation MarkNotificationsRead($ids: [UUID!]) {
   markNotificationsRead(ids: $ids)
+}
+
+# People and clients for pickers (assignee, cinematographer, client).
+query Lookups {
+  members(first: 300, where: { isActive: { eq: true } }, order: [{ displayName: ASC }]) { nodes { id displayName tier designation } }
+  clients(first: 500, where: { status: { neq: ARCHIVED } }) { nodes { id businessName } }
 }

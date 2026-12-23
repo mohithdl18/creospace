@@ -1,321 +1,288 @@
 @page "/calendar"
-@page "/calendar/events/{EventId:guid}"
 @inject ICreoSpaceClient Client
 @inject AppState State
 @inject RealtimeClient Realtime
 @inject ISnackbar Snackbar
+@inject IDialogService Dialogs
 @inject NavigationManager Nav
 @implements IDisposable
 
-<PageHeader Title="Calendar" Crumb="@RangeLabel" />
+<PageHeader Title="Calendar" Crumb="@PeriodLabel" />
 
-<div style="display:flex;gap:10px;flex-wrap:wrap;align-items:center;margin-bottom:12px">
-    <div class="cs-pill-group" role="tablist">
-        @foreach (var v in Views) { <button class="cs-pill @(_view == v ? "active" : "")" role="tab" @onclick="() => SetViewAsync(v)">@v</button> }
-    </div>
-    <div class="cs-pill-group">
-        <button class="cs-icon-btn" style="width:34px;height:34px;border:0" @onclick="() => ShiftAsync(-1)" aria-label="Previous"><MudIcon Icon="@Icons.Material.Outlined.ChevronLeft" Size="Size.Small" /></button>
-        <button class="cs-pill" @onclick="TodayAsync">Today</button>
-        <button class="cs-icon-btn" style="width:34px;height:34px;border:0" @onclick="() => ShiftAsync(1)" aria-label="Next"><MudIcon Icon="@Icons.Material.Outlined.ChevronRight" Size="Size.Small" /></button>
-    </div>
-    <span class="cs-card-sub" style="font-weight:500;color:#171717">@RangeLabel</span>
-    <div class="cs-topbar-spacer"></div>
-    <button class="cs-btn dark" @onclick="() => NewEvent(DateTime.Today)"><MudIcon Icon="@Icons.Material.Filled.Add" Size="Size.Small" />New event</button>
-</div>
-
-<div style="display:flex;gap:8px;flex-wrap:wrap;align-items:center;margin-bottom:14px">
-    @foreach (var k in Enum.GetValues<CalendarItemKind>())
-    {
-        <button class="cs-chip cs-kind-@k @(_kinds.Contains(k) ? "" : "off")" style="cursor:pointer;height:30px" @onclick="() => ToggleKindAsync(k)">@KindLabel(k)</button>
-    }
-    @if (State.Can("ViewOrganisationCalendar"))
-    {
-        <select class="cs-inline-input" style="flex:0 0 170px" @bind="_member" @bind:after="LoadAsync" aria-label="Person">
-            <option value="">Everyone</option>
-            @foreach (var m in _lookups?.Members?.Nodes ?? []) { <option value="@m.Id">@m.DisplayName</option> }
-        </select>
-        <select class="cs-inline-input" style="flex:0 0 160px" @bind="_department" @bind:after="LoadAsync" aria-label="Department">
-            <option value="">All departments</option>
-            @foreach (var d in _lookups?.Departments ?? []) { <option value="@d.Id">@d.Name</option> }
-        </select>
-        <select class="cs-inline-input" style="flex:0 0 170px" @bind="_client" @bind:after="LoadAsync" aria-label="Client">
-            <option value="">All clients</option>
-            @foreach (var c in _lookups?.Clients?.Nodes ?? []) { <option value="@c.Id">@c.BusinessName</option> }
-        </select>
-    }
-    else
-    {
-        <span class="cs-card-sub">Showing your schedule.</span>
-    }
-</div>
-
-@if (_form is not null)
-{
-    <div class="cs-card" style="margin-bottom:14px">
-        <div class="cs-card-head"><h3>@(_form.Id is null ? "New event" : "Edit event")</h3><span class="cs-card-sub">Shoots and edits are booked on their own screens and appear here automatically.</span></div>
-        <div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(170px,1fr));gap:12px">
-            <label class="cs-field">Title<input @bind="_form.Title" @bind:event="oninput" /></label>
-            <label class="cs-field">Type<select @bind="_form.Type">@foreach (var t in Enum.GetValues<CalendarEventType>()) { <option value="@t">@Format.Enum(t)</option> }</select></label>
-            <label class="cs-field">Date<input type="date" @bind="_form.Date" /></label>
-            @if (!_form.AllDay)
-            {
-                <label class="cs-field">Start<input type="time" @bind="_form.Start" /></label>
-                <label class="cs-field">End<input type="time" @bind="_form.End" /></label>
-            }
-            <label class="cs-field">Location<input @bind="_form.Location" /></label>
-        </div>
-        <label class="cs-switch" style="margin-top:10px"><input type="checkbox" @bind="_form.AllDay" /> All day</label>
-        <label class="cs-field" style="margin-top:10px">Notes / agenda<textarea @bind="_form.Instructions"></textarea></label>
-        @if (State.Can("ViewOrganisationCalendar"))
+<div class="cs-toolbar">
+    <div class="cs-seg" role="group" aria-label="View">
+        @foreach (var v in new[] { View.Month, View.Week, View.Agenda })
         {
-            <div class="cs-card-sub" style="margin:12px 0 6px">Participants (they'll be notified)</div>
-            <div style="display:flex;gap:6px;flex-wrap:wrap">
-                @foreach (var m in _lookups?.Members?.Nodes ?? [])
+            <button class="@(_view == v ? "active" : "")" @onclick="() => SetViewAsync(v)" aria-pressed="@(_view == v)">@v</button>
+        }
+    </div>
+    <div style="display:flex;gap:6px;align-items:center">
+        <button class="cs-icon-btn" @onclick="() => StepAsync(-1)" aria-label="Previous"><MudIcon Icon="@Icons.Material.Outlined.ChevronLeft" Size="Size.Small" /></button>
+        <button class="cs-btn ghost sm" @onclick="TodayAsync">Today</button>
+        <button class="cs-icon-btn" @onclick="() => StepAsync(1)" aria-label="Next"><MudIcon Icon="@Icons.Material.Outlined.ChevronRight" Size="Size.Small" /></button>
+        <b style="font-weight:500;margin-left:6px">@PeriodLabel</b>
+    </div>
+    <div class="cs-topbar-spacer"></div>
+    <div class="cs-legend">
+        <span><i class="cat-prod"></i>Production</span>
+        <span><i class="cat-post"></i>Post-production</span>
+        @if (State.Can("ManageReminders")) { <span><i class="cat-mgr"></i>Managerial</span> }
+    </div>
+    @if (State.Can("ViewAllWork"))
+    {
+        <label class="cs-switch"><input type="checkbox" @bind="_mineOnly" @bind:after="LoadAsync" /> Only mine</label>
+    }
+    @if (State.Can("ManageReminders"))
+    {
+        <button class="cs-btn dark" @onclick="() => NewReminderAsync(_selected)"><MudIcon Icon="@Icons.Material.Filled.Add" Size="Size.Small" />Reminder</button>
+    }
+</div>
+
+@if (_error is not null)
+{
+    <div class="cs-error">@_error <button class="cs-btn ghost sm" @onclick="LoadAsync">Retry</button></div>
+}
+else if (_view == View.Month)
+{
+    <div class="cs-cal-split">
+        <div class="cs-card" style="padding:14px">
+            <div class="cs-cal">
+                @foreach (var d in new[] { "Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun" }) { <div class="cs-cal-dow">@d</div> }
+                @for (var i = 0; i < 42; i++)
                 {
-                    <button class="cs-chip @(_form.People.Contains(m.Id) ? "dark" : "")" style="cursor:pointer;height:30px" @onclick="() => TogglePerson(m.Id)">@m.DisplayName</button>
+                    var day = _gridStart.AddDays(i);
+                    var list = On(day);
+                    <div class="cs-cal-cell @(day.Month != _anchor.Month ? "out" : "") @(day == Work.Today ? "today" : "") @(day == _selected ? "selected" : "")"
+                         @onclick="() => _selected = day" tabindex="0" role="button" aria-label="@day.ToString("dddd d MMMM") · @list.Count items"
+                         @onkeydown="e => SelectOnKey(e, day)">
+                        <div class="cs-cal-date">@day.Day</div>
+                        @foreach (var item in list.Take(2))
+                        {
+                            <div class="cs-cal-item @Work.CssClass(item.Category) @(item.IsDone ? "done" : "")" title="@item.Title">
+                                @if (item.Time is { } t) { <span class="t">@Work.Time(t)</span> }<span class="n">@item.Title</span>
+                            </div>
+                        }
+                        @if (list.Count > 2)
+                        {
+                            <div class="cs-cal-dots" title="@(list.Count - 2) more">
+                                @foreach (var item in list.Skip(2).Take(8)) { <i class="@Work.CssClass(item.Category)"></i> }
+                            </div>
+                        }
+                    </div>
+                }
+            </div>
+        </div>
+        <div class="cs-card cs-day-panel">
+            <div class="cs-card-head">
+                <div>
+                    <h3>@(_selected == Work.Today ? "Today" : _selected.ToString("dddd"))</h3>
+                    <div class="cs-card-sub">@_selected.ToString("d MMMM yyyy") · @On(_selected).Count @(On(_selected).Count == 1 ? "item" : "items")</div>
+                </div>
+                @if (State.Can("ManageTasks"))
+                {
+                    <button class="cs-btn ghost sm" @onclick="() => NewTaskAsync(_selected)" title="New task due this day"><MudIcon Icon="@Icons.Material.Filled.Add" Size="Size.Small" />Task</button>
+                }
+            </div>
+            @if (_items is null) { <div class="cs-skeleton" style="height:180px"></div> }
+            else if (On(_selected).Count == 0) { <div class="cs-empty">Nothing on this day.</div> }
+            else { @DayList(On(_selected)) }
+        </div>
+    </div>
+}
+else if (_view == View.Week)
+{
+    <div class="cs-week">
+        @for (var i = 0; i < 7; i++)
+        {
+            var day = _weekStart.AddDays(i);
+            <div class="cs-week-col @(day == Work.Today ? "today" : "")">
+                <div class="cs-week-head"><b>@day.ToString("ddd")</b> <span>@day.ToString("d MMM")</span></div>
+                @if (_items is null) { <div class="cs-skeleton" style="height:80px"></div> }
+                @foreach (var item in On(day))
+                {
+                    <button class="cs-cal-item @Work.CssClass(item.Category) @(item.IsDone ? "done" : "")" @onclick="() => OpenAsync(item)" title="@Subtitle(item)">
+                        @if (item.Time is { } t) { <span class="t">@Work.Time(t)</span> }<span class="n">@item.Title</span>
+                    </button>
+                }
+                @if (State.Can("ManageReminders"))
+                {
+                    <button class="cs-cal-more" @onclick="() => NewReminderAsync(day)">+ Reminder</button>
                 }
             </div>
         }
-        <div style="display:flex;gap:8px;justify-content:flex-end;margin-top:12px">
-            @if (_form.Id is { } eid) { <button class="cs-btn ghost" @onclick="() => DeleteEventAsync(eid)">Delete</button> }
-            <span style="flex:1"></span>
-            <button class="cs-btn ghost" @onclick="CloseForm">Cancel</button>
-            <button class="cs-btn dark" disabled="@(string.IsNullOrWhiteSpace(_form.Title) || (!_form.AllDay && _form.End <= _form.Start))" @onclick="SaveEventAsync">Save</button>
-        </div>
-    </div>
-}
-
-@if (_error is not null) { <div class="cs-error">@_error <button class="cs-btn ghost sm" @onclick="LoadAsync">Retry</button></div> }
-else if (_items is null) { <div class="cs-skeleton" style="height:520px"></div> }
-else if (_view == "Month")
-{
-    <div class="cs-cal">
-        @foreach (var d in new[] { "Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun" }) { <div class="cs-cal-dow">@d</div> }
-        @for (var day = _from; day < _to; day = day.AddDays(1))
-        {
-            var d = day;
-            var list = On(d).ToList();
-            <div class="cs-cal-cell @(d.Month != _anchor.Month ? "out" : "") @(d == DateTime.Today ? "today" : "")" @ondblclick="() => NewEvent(d)">
-                <div class="cs-cal-date">@d.Day</div>
-                @foreach (var i in list.Take(3)) { <CalendarChip Item="i" OnOpen="OpenAsync" /> }
-                @if (list.Count > 3) { <button class="cs-cal-more" @onclick="() => FocusDayAsync(d)">+@(list.Count - 3) more</button> }
-            </div>
-        }
-    </div>
-    <div class="cs-card-sub" style="margin-top:8px">Double-click a day to add an event.</div>
-}
-else if (_view == "Week")
-{
-    <div class="cs-week">
-        @for (var day = _from; day < _to; day = day.AddDays(1))
-        {
-            var d = day;
-            <div class="cs-week-col @(d == DateTime.Today ? "today" : "")">
-                <div class="cs-week-head"><b>@d.ToString("ddd")</b> <span>@d.ToString("dd MMM")</span></div>
-                @foreach (var i in On(d)) { <CalendarChip Item="i" OnOpen="OpenAsync" ShowTime="true" /> }
-                <button class="cs-cal-more" @onclick="() => NewEvent(d)">+ Add</button>
-            </div>
-        }
-    </div>
-}
-else if (_view == "Agenda")
-{
-    <div class="cs-card">
-        @{ var any = false; }
-        @for (var day = _from; day < _to; day = day.AddDays(1))
-        {
-            var list = On(day).ToList();
-            if (list.Count == 0) continue;
-            any = true;
-            <div style="display:flex;gap:16px;padding:12px 0;border-top:1px solid #F0F0F0">
-                <div style="flex:0 0 84px"><div style="font-size:1.5rem;font-weight:500;line-height:1">@day.Day</div><div class="cs-card-sub">@day.ToString("ddd, MMM")</div></div>
-                <div style="flex:1;display:flex;flex-direction:column;gap:6px">@foreach (var i in list) { <CalendarChip Item="i" OnOpen="OpenAsync" ShowTime="true" Wide="true" /> }</div>
-            </div>
-        }
-        @if (!any) { <div class="cs-empty">Nothing scheduled in these two weeks.</div> }
     </div>
 }
 else
 {
-    @* Team resource view: rows = people, columns = days (§13 employee resource view) *@
-    <div class="cs-card" style="padding:0;overflow-x:auto">
-        <table class="cs-table cs-resource">
-            <thead><tr><th style="width:170px">Person</th>@for (var day = _from; day < _to; day = day.AddDays(1)) { <th class="@(day == DateTime.Today ? "today" : "")">@day.ToString("ddd dd")</th> }</tr></thead>
-            <tbody>
-                @foreach (var m in ResourceMembers)
-                {
-                    <tr>
-                        <td><div style="display:flex;gap:8px;align-items:center"><span class="cs-avatar xs" style="border:0">@Format.Initials(m.DisplayName)</span>@m.DisplayName</div></td>
-                        @for (var day = _from; day < _to; day = day.AddDays(1))
-                        {
-                            var d = day;
-                            <td>@foreach (var i in On(d).Where(i => i.MemberIds.Contains(m.Id))) { <CalendarChip Item="i" OnOpen="OpenAsync" /> }</td>
-                        }
-                    </tr>
-                }
-            </tbody>
-        </table>
+    <div class="cs-card">
+        @if (_items is null) { <div class="cs-skeleton" style="height:240px"></div> }
+        else if (_items.Count == 0) { <div class="cs-empty">Nothing scheduled in the next 30 days.</div> }
+        else
+        {
+            @foreach (var group in _items.GroupBy(i => i.Date).OrderBy(g => g.Key))
+            {
+                <div class="cs-agenda-day">
+                    <div class="cs-agenda-date @(group.Key == Work.Today ? "today" : "")">
+                        <b>@group.Key.Day</b>
+                        <span>@group.Key.ToString("ddd, MMM")@(group.Key == Work.Today ? " · Today" : "")</span>
+                    </div>
+                    <div>@DayList(group.ToList())</div>
+                </div>
+            }
+        }
     </div>
 }
 
 @code {
-    [Parameter] public Guid? EventId { get; set; }
+    private enum View { Month, Week, Agenda }
 
-    private sealed class EventForm
+    [SupplyParameterFromQuery(Name = "date")] public string? DateParam { get; set; }
+
+    private View _view = View.Month;
+    private DateOnly _anchor = Work.Today, _selected = Work.Today;
+    private List<ICalendarRange_Calendar>? _items;
+    private bool _mineOnly;
+    private string? _error;
+    private System.Threading.Timer? _debounce;
+
+    private DateOnly _gridStart => Work.WeekStart(new DateOnly(_anchor.Year, _anchor.Month, 1));
+    private DateOnly _weekStart => Work.WeekStart(_anchor);
+
+    private (DateOnly From, DateOnly To) Range => _view switch
     {
-        public Guid? Id { get; set; }
-        public string Title { get; set; } = "";
-        public CalendarEventType Type { get; set; } = CalendarEventType.ClientMeeting;
-        public DateTime Date { get; set; } = DateTime.Today;
-        public TimeOnly Start { get; set; } = new(11, 0);
-        public TimeOnly End { get; set; } = new(12, 0);
-        public bool AllDay { get; set; }
-        public string? Location { get; set; }
-        public string? Instructions { get; set; }
-        public HashSet<Guid> People { get; set; } = [];
+        View.Month => (_gridStart, _gridStart.AddDays(41)),
+        View.Week => (_weekStart, _weekStart.AddDays(6)),
+        _ => (_anchor, _anchor.AddDays(29)),
+    };
+
+    private string PeriodLabel => _view switch
+    {
+        View.Month => _anchor.ToString("MMMM yyyy"),
+        View.Week => $"{_weekStart:d MMM} – {_weekStart.AddDays(6):d MMM yyyy}",
+        _ => $"{_anchor:d MMM} – {_anchor.AddDays(29):d MMM}",
+    };
+
+    private void SelectOnKey(KeyboardEventArgs e, DateOnly day)
+    {
+        if (e.Key is "Enter" or " ") _selected = day;
     }
 
-    private static readonly string[] Views = ["Month", "Week", "Agenda", "Team"];
-    private string _view = "Week";
-    private DateTime _anchor = DateTime.Today, _from, _to;
-    private IReadOnlyList<ICalendarFeed_Calendar>? _items;
-    private ICalendarLookupsResult? _lookups;
-    private readonly HashSet<CalendarItemKind> _kinds = [.. Enum.GetValues<CalendarItemKind>()];
-    private string? _member, _department, _client, _error;
-    private EventForm? _form;
+    private List<ICalendarRange_Calendar> On(DateOnly day) => _items?.Where(i => i.Date == day).ToList() ?? [];
 
-    private string RangeLabel => _view == "Month" ? _anchor.ToString("MMMM yyyy") : $"{_from:dd MMM} – {_to.AddDays(-1):dd MMM yyyy}";
+    private static string Subtitle(ICalendarRange_Calendar i) =>
+        string.Join(" · ", new[] { Work.Label(i.Category), i.ClientName, i.PersonName, i.Kind == CalendarItemKind.Reminder ? null : i.Status, i.Location }.Where(x => !string.IsNullOrWhiteSpace(x)));
 
-    private IEnumerable<ICalendarLookups_Members_Nodes> ResourceMembers =>
-        (_lookups?.Members?.Nodes ?? []).Where(m => (_member is null || m.Id.ToString() == _member) && (_department is null || m.DepartmentId?.ToString() == _department)
-                                                     && (State.Can("ViewOrganisationCalendar") || m.Id == State.Me?.Member.Id));
+    private RenderFragment DayList(List<ICalendarRange_Calendar> list) => __builder =>
+    {
+        @foreach (var item in list)
+        {
+            <div class="cs-day-item @Work.CssClass(item.Category) @(item.IsDone ? "done" : "")" role="button" tabindex="0" @onclick="() => OpenAsync(item)">
+                <span class="when">@(item.Time is { } t ? Work.Time(t) : item.Kind == CalendarItemKind.Task ? "Due" : "All day")</span>
+                <span class="what">
+                    <b>@(item.Kind == CalendarItemKind.Shoot ? "🎬 " : "")@item.Title</b>
+                    <span>@Subtitle(item)</span>
+                </span>
+                @if (item.Kind == CalendarItemKind.Reminder && State.Can("ManageReminders"))
+                {
+                    <input type="checkbox" checked="@item.IsDone" title="Done" aria-label="Mark @item.Title done" @onclick:stopPropagation="true"
+                           @onchange="e => SetDoneAsync(item, e.Value is true)" style="width:18px;height:18px;margin-top:2px" />
+                }
+            </div>
+        }
+    };
 
     protected override async Task OnInitializedAsync()
     {
-        Realtime.ScheduleChanged += Reload;
-        if (State.IsCreative) _view = "Agenda";
-        ComputeRange(); // before the first await, so the first render has a valid range
-        var l = await Client.CalendarLookups.ExecuteAsync();
-        _lookups = l.Data;
+        if (DateOnly.TryParse(DateParam, out var d)) _anchor = _selected = d;
+        Realtime.WorkChanged += OnWorkChanged;
+        Realtime.Reconnected += OnReconnected;
         await LoadAsync();
-        if (EventId is { } id) await OpenEventAsync(id);
-    }
-
-    private void ComputeRange()
-    {
-        static DateTime Monday(DateTime d) => d.Date.AddDays(-(((int)d.DayOfWeek + 6) % 7));
-        (_from, _to) = _view switch
-        {
-            "Month" => (Monday(new DateTime(_anchor.Year, _anchor.Month, 1)), Monday(new DateTime(_anchor.Year, _anchor.Month, 1)).AddDays(42)),
-            "Agenda" => (_anchor.Date, _anchor.Date.AddDays(14)),
-            _ => (Monday(_anchor), Monday(_anchor).AddDays(7)),
-        };
     }
 
     private async Task LoadAsync()
     {
         _error = null;
-        var from = new DateTimeOffset(_from).ToUniversalTime();
-        var to = new DateTimeOffset(_to).ToUniversalTime();
-        var r = await Client.CalendarFeed.ExecuteAsync(from, to,
-            Guid.TryParse(_member, out var m) ? [m] : null, Guid.TryParse(_client, out var c) ? c : null,
-            Guid.TryParse(_department, out var d) ? d : null, _kinds.Count == Enum.GetValues<CalendarItemKind>().Length ? null : _kinds.ToList());
-        if (r.IsErrorResult()) _error = r.Errors[0].Message; else _items = r.Data!.Calendar;
+        var (from, to) = Range;
+        var r = await Client.CalendarRange.ExecuteAsync(from, to, _mineOnly);
+        if (r.IsErrorResult()) { _error = r.Errors[0].Message; return; }
+        _items = r.Data!.Calendar.ToList();
+        StateHasChanged();
     }
 
-    /// <summary>
-    /// Due dates and all-day meetings are calendar dates stored as UTC midnight, so they're read in UTC.
-    /// Everything else (shoots, edits, leave booked from local midnight) is read in the viewer's local time.
-    /// </summary>
-    private IEnumerable<ICalendarFeed_Calendar> On(DateTime day) => (_items ?? [])
-        .Where(i => i.Kind == CalendarItemKind.TaskDue || (i.Kind == CalendarItemKind.Event && i.AllDay)
-            ? i.StartUtc.UtcDateTime.Date <= day && i.EndUtc.UtcDateTime.Date > day
-            : i.StartUtc.LocalDateTime.Date <= day && i.EndUtc.LocalDateTime.AddTicks(-1).Date >= day)
-        .OrderBy(i => !i.AllDay).ThenBy(i => i.StartUtc);
-
-    private async Task SetViewAsync(string v) { _view = v; ComputeRange(); _items = null; await LoadAsync(); }
-    private async Task ShiftAsync(int dir)
+    private async Task SetViewAsync(View v)
     {
-        _anchor = _view switch { "Month" => _anchor.AddMonths(dir), "Agenda" => _anchor.AddDays(14 * dir), _ => _anchor.AddDays(7 * dir) };
-        ComputeRange(); await LoadAsync();
-    }
-    private async Task TodayAsync() { _anchor = DateTime.Today; ComputeRange(); await LoadAsync(); }
-    private async Task FocusDayAsync(DateTime d) { _anchor = d; _view = "Week"; ComputeRange(); await LoadAsync(); }
-
-    private async Task ToggleKindAsync(CalendarItemKind k)
-    {
-        if (!_kinds.Remove(k)) _kinds.Add(k);
-        if (_kinds.Count == 0) _kinds.Add(k);
+        _view = v;
+        _anchor = _selected;
+        _items = null;
         await LoadAsync();
     }
 
-    private async Task OpenAsync(ICalendarFeed_Calendar item)
+    private async Task StepAsync(int dir)
     {
-        if (item.Kind == CalendarItemKind.Event && Guid.TryParse(item.Id.Split(':')[1], out var id)) await OpenEventAsync(id);
-        else Nav.NavigateTo(item.DeepLink);
+        _anchor = _view switch { View.Month => _anchor.AddMonths(dir), View.Week => _anchor.AddDays(7 * dir), _ => _anchor.AddDays(30 * dir) };
+        if (_view == View.Month) _selected = _anchor.Month == Work.Today.Month && _anchor.Year == Work.Today.Year ? Work.Today : new DateOnly(_anchor.Year, _anchor.Month, 1);
+        _items = null;
+        await LoadAsync();
     }
 
-    private async Task OpenEventAsync(Guid id)
+    private async Task TodayAsync()
     {
-        var r = await Client.CalendarEventDetail.ExecuteAsync(id);
-        if (r.Data?.CalendarEvent is not { } e) { Snackbar.Add("That event wasn't found.", Severity.Warning); return; }
-        var start = e.StartUtc.LocalDateTime;
-        _form = new EventForm
+        _anchor = _selected = Work.Today;
+        _items = null;
+        await LoadAsync();
+    }
+
+    private async Task OpenAsync(ICalendarRange_Calendar item)
+    {
+        switch (item.Kind)
         {
-            Id = e.Id, Title = e.Title, Type = e.Type, Date = start.Date, Start = TimeOnly.FromDateTime(start), End = TimeOnly.FromDateTime(e.EndUtc.LocalDateTime),
-            AllDay = e.AllDay, Location = e.Location, Instructions = e.Instructions, People = e.ParticipantIds.ToHashSet(),
-        };
+            case CalendarItemKind.Shoot:
+                Nav.NavigateTo(item.DeepLink);
+                break;
+            case CalendarItemKind.Task:
+                var t = await Dialogs.ShowAsync<TaskDialog>("Task", new DialogParameters<TaskDialog> { { x => x.TaskId, item.Id } });
+                if (await t.Result is { Canceled: false }) await LoadAsync();
+                break;
+            default:
+                if (!State.Can("ManageReminders")) return;
+                var r = await Dialogs.ShowAsync<ReminderDialog>("Reminder", new DialogParameters<ReminderDialog> { { x => x.ReminderId, item.Id }, { x => x.Date, item.Date } });
+                if (await r.Result is { Canceled: false }) await LoadAsync();
+                break;
+        }
     }
 
-    private void NewEvent(DateTime day)
+    private async Task NewReminderAsync(DateOnly day)
     {
-        _form = new EventForm { Date = day };
-        if (State.Me?.Member.Id is { } me) _form.People.Add(me);
+        var r = await Dialogs.ShowAsync<ReminderDialog>("New reminder", new DialogParameters<ReminderDialog> { { x => x.Date, day } });
+        if (await r.Result is { Canceled: false }) await LoadAsync();
     }
 
-    private void TogglePerson(Guid id) { if (!_form!.People.Remove(id)) _form.People.Add(id); }
-
-    private void CloseForm()
+    private async Task NewTaskAsync(DateOnly day)
     {
-        _form = null;
-        if (EventId is not null) Nav.NavigateTo("/calendar", replace: true);
+        var r = await Dialogs.ShowAsync<TaskDialog>("New task", new DialogParameters<TaskDialog> { { x => x.DueDate, day } });
+        if (await r.Result is { Canceled: false }) await LoadAsync();
     }
 
-    private async Task SaveEventAsync()
+    private async Task SetDoneAsync(ICalendarRange_Calendar item, bool done)
     {
-        var f = _form!;
-        DateTimeOffset At(DateTime local) => new DateTimeOffset(local, TimeZoneInfo.Local.GetUtcOffset(local)).ToUniversalTime();
-        var input = new CalendarEventInput
-        {
-            Title = f.Title.Trim(), Type = f.Type, AllDay = f.AllDay, Location = f.Location, Instructions = f.Instructions,
-            StartUtc = f.AllDay ? new DateTimeOffset(f.Date.Date, TimeSpan.Zero) : At(f.Date.Date + f.Start.ToTimeSpan()),
-            EndUtc = f.AllDay ? new DateTimeOffset(f.Date.Date.AddDays(1), TimeSpan.Zero) : At(f.Date.Date + f.End.ToTimeSpan()),
-            ParticipantIds = State.Can("ViewOrganisationCalendar") ? f.People.ToList() : [State.Me!.Member.Id],
-        };
-        var r = await Client.SaveCalendarEvent.ExecuteAsync(f.Id, input);
-        if (r.IsErrorResult()) { Snackbar.Add(r.Errors[0].Message, Severity.Error); return; }
-        Snackbar.Add("Event saved", Severity.Success);
-        CloseForm();
+        var r = await Client.SetReminderDone.ExecuteAsync(item.Id, done);
+        if (r.IsErrorResult()) Snackbar.Add(r.Errors[0].Message, Severity.Error);
         await LoadAsync();
     }
 
-    private async Task DeleteEventAsync(Guid id)
+    private void OnWorkChanged(WorkChangedEvent e)
     {
-        var r = await Client.DeleteCalendarEvent.ExecuteAsync(id);
-        if (r.IsErrorResult()) { Snackbar.Add(r.Errors[0].Message, Severity.Error); return; }
-        CloseForm();
-        await LoadAsync();
+        if (e.ChangedByMemberId == State.Me?.Member.Id) return;
+        _debounce?.Dispose();
+        _debounce = new System.Threading.Timer(_ => InvokeAsync(LoadAsync), null, 600, Timeout.Infinite);
     }
 
-    public static string KindLabel(CalendarItemKind k) => k switch
-    {
-        CalendarItemKind.Shoot => "Shoots",
-        CalendarItemKind.Editing => "Edits",
-        CalendarItemKind.TaskDue => "Due dates",
-        CalendarItemKind.Leave => "Leave",
-        _ => "Meetings & events",
-    };
+    private void OnReconnected() => InvokeAsync(LoadAsync);
 
-    private void Reload() => InvokeAsync(async () => { await LoadAsync(); StateHasChanged(); });
-    public void Dispose() => Realtime.ScheduleChanged -= Reload;
+    public void Dispose()
+    {
+        Realtime.WorkChanged -= OnWorkChanged;
+        Realtime.Reconnected -= OnReconnected;
+        _debounce?.Dispose();
+    }
 }

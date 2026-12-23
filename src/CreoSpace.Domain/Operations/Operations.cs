@@ -4,14 +4,16 @@ namespace CreoSpace.Domain.Operations;
 
 public enum NotificationCategory
 {
+    /// <summary>A task was given to you.</summary>
     Assignment,
+    /// <summary>A task is due or overdue (editing reminders).</summary>
     Deadline,
+    /// <summary>A shoot was scheduled, changed, cancelled, or is coming up.</summary>
     Schedule,
-    Review,
-    Mention,
-    Announcement,
-    Conflict,
-    Sprint,
+    /// <summary>A managerial reminder is due.</summary>
+    Reminder,
+    /// <summary>Footage from a shoot was handed over.</summary>
+    Data,
     System,
 }
 
@@ -29,14 +31,6 @@ public class Notification : OrgEntity
     public required string DedupeKey { get; set; }
 }
 
-public class NotificationPreference : OrgEntity
-{
-    public Guid MemberId { get; set; }
-    public NotificationCategory Category { get; set; }
-    public bool InApp { get; set; } = true;
-    public bool Push { get; set; } = true;
-}
-
 public enum DevicePlatform
 {
     Android,
@@ -51,66 +45,6 @@ public class DeviceRegistration : OrgEntity
     public DevicePlatform Platform { get; set; }
     public required string PushToken { get; set; }
     public DateTime LastSeenUtc { get; set; }
-}
-
-public enum AutomationTrigger
-{
-    ShootCompleted,
-    TaskEnteredStage,
-    RevisionRequested,
-    DeadlineApproaching,
-    TaskOverdue,
-    AllSubtasksCompleted,
-    DeliverableApproved,
-    Schedule,
-    TaskBlockedFor,
-}
-
-public enum AutomationAction
-{
-    CreateEditingTask,
-    NotifyProjectManager,
-    NotifyAssignee,
-    MoveToStage,
-    CompleteParentTask,
-    CreateRecurringTask,
-    SendSummary,
-    Escalate,
-}
-
-/// <summary>Trigger → Conditions → Actions (§20). Conditions/params are JSON so rules stay configurable.</summary>
-public class AutomationRule : OrgEntity
-{
-    public required string Name { get; set; }
-    public bool IsEnabled { get; set; } = true;
-    public AutomationTrigger Trigger { get; set; }
-    /// <summary>JSON, e.g. {"stageName":"Internal Review","taskType":"Videography"}.</summary>
-    public string ConditionsJson { get; set; } = "{}";
-    public AutomationAction Action { get; set; }
-    public string ActionParamsJson { get; set; } = "{}";
-    /// <summary>Quartz cron expression for scheduled triggers.</summary>
-    public string? Cron { get; set; }
-    public int MaxRetries { get; set; } = 3;
-}
-
-public enum AutomationRunStatus
-{
-    Succeeded,
-    Failed,
-    Skipped,
-}
-
-public class AutomationExecutionLog : OrgEntity
-{
-    public Guid RuleId { get; set; }
-    /// <summary>Unique with RuleId: the same trigger event never runs a rule twice.</summary>
-    public required string IdempotencyKey { get; set; }
-    public AutomationRunStatus Status { get; set; }
-    public int Attempt { get; set; } = 1;
-    public int Depth { get; set; }
-    public string? Error { get; set; }
-    public string? ResultJson { get; set; }
-    public DateTime RanAtUtc { get; set; }
 }
 
 public class AuditLog : Entity, IOrganisationScoped
@@ -140,35 +74,9 @@ public class FileAsset : OrgEntity
     public StorageKind Storage { get; set; }
     /// <summary>Storage-provider key for uploaded files, or the URL for external links.</summary>
     public required string Location { get; set; }
+    /// <summary>"Logo", "Brand guidelines", "Fonts", "Photos" … free text, used to group a client's assets.</summary>
     public string? Category { get; set; }
+    /// <summary>Every file belongs to a client (client assets and logos).</summary>
     public Guid? ClientId { get; set; }
-    public Guid? ProjectId { get; set; }
-    public Guid? TaskId { get; set; }
-    public int VersionNumber { get; set; } = 1;
-    public Guid? PreviousVersionId { get; set; }
     public string? Sha256 { get; set; }
-}
-
-/// <summary>A named set of screen filters a person saved (or shared with the workspace).</summary>
-public class SavedView : OrgEntity
-{
-    public Guid MemberId { get; set; }
-    /// <summary>Screen key, e.g. "board", "myTasks", "calendar", "files".</summary>
-    public required string Page { get; set; }
-    public required string Name { get; set; }
-    /// <summary>Opaque JSON owned by the screen (filters, project, view mode).</summary>
-    public string StateJson { get; set; } = "{}";
-    public bool IsShared { get; set; }
-}
-
-/// <summary>Nightly count of open tasks per project stage; feeds the cumulative flow diagram.</summary>
-public class StageSnapshot : OrgEntity
-{
-    public DateOnly Date { get; set; }
-    public Guid ProjectId { get; set; }
-    public Guid StageId { get; set; }
-    public required string StageName { get; set; }
-    public int StageOrder { get; set; }
-    public Workflows.StageCategory Category { get; set; }
-    public int TaskCount { get; set; }
 }

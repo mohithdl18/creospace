@@ -1,3 +1,5 @@
+> **December 2026 redesign:** the app now has seven screens (Overview, Tasks board, Calendar, Production, Clients, Team, Notifications). Projects, workflows, sprints, reviews, equipment, leave, reports and automations were removed. See **docs/REDESIGN-2027.md** for what's where, the tier rules and how to update. Sections below that describe removed features are kept for history.
+
 # CREO SPACE: Handover
 
 Status as of 14 Dec 2026 (go-live update). **To take it live on your Windows laptop, follow [LAUNCH-RUNBOOK.md](LAUNCH-RUNBOOK.md).** This document covers what is built and verified, how to set it up, and how to finish the rest of the spec. Section numbers (§) refer to the original product brief.

@@ -2,8 +2,8 @@ using CreoSpace.Data;
 using CreoSpace.Domain.Clients;
 using CreoSpace.Domain.Common;
 using CreoSpace.Domain.Identity;
-using CreoSpace.Domain.Projects;
-using CreoSpace.Domain.Scheduling;
+using CreoSpace.Domain.Planning;
+using CreoSpace.Domain.Production;
 using CreoSpace.Domain.Tasks;
 using Microsoft.EntityFrameworkCore;
 
@@ -11,7 +11,8 @@ namespace CreoSpace.Application.Common;
 
 /// <summary>
 /// Central authorisation. Every service calls this; GraphQL resolvers never decide access themselves.
-/// Tenant isolation is already enforced by the DbContext query filter; this adds tier and resource rules.
+/// Workspace isolation is enforced by the DbContext query filter; this adds the tier rules:
+/// Owners and Managers see all work; Creatives see only what is assigned to them.
 /// </summary>
 public sealed class AccessGuard(AppDbContext db)
 {
@@ -33,68 +34,46 @@ public sealed class AccessGuard(AppDbContext db)
     public IReadOnlySet<Permission> Permissions =>
         _actor.Tier is { } t ? PermissionMatrix.For(t) : new HashSet<Permission>();
 
-    /// <summary>Projects the caller may see.</summary>
-    public IQueryable<Project> Projects()
-    {
-        var q = db.Projects.AsQueryable();
-        if (_actor.IsSystem || Tier == AccountTier.Owner) return q;
-        var me = MemberId;
-        if (Tier == AccountTier.Manager)
-            return q.Where(p => p.Visibility == ProjectVisibility.Organisation
-                                || p.ProjectManagerId == me
-                                || p.Members.Any(m => m.MemberId == me && !m.IsDeleted));
+    private bool SeesAll => _actor.IsSystem || Has(Permission.ViewAllWork);
 
-        return q.Where(p => p.ProjectManagerId == me
-                            || p.Members.Any(m => m.MemberId == me && !m.IsDeleted)
-                            || db.Tasks.Any(t => t.ProjectId == p.Id && t.AssigneeId == me));
-    }
-
-    /// <summary>Tasks the caller may see.</summary>
+    /// <summary>Tasks the caller may see: all for tiers 1–2, only their own for tier 3.</summary>
     public IQueryable<WorkTask> Tasks()
     {
         var q = db.Tasks.AsQueryable();
-        if (_actor.IsSystem || Tier == AccountTier.Owner) return q;
+        if (SeesAll) return q;
         var me = MemberId;
-        var projectIds = Projects().Select(p => p.Id);
-        if (Tier == AccountTier.Manager)
-            return q.Where(t => projectIds.Contains(t.ProjectId));
-
-        // Creative: own tasks, tasks they collaborate on, and tasks in projects they are a member of.
-        return q.Where(t => t.AssigneeId == me
-                            || t.Collaborators.Any(c => c.MemberId == me && !c.IsDeleted)
-                            || db.ProjectMembers.Any(pm => pm.ProjectId == t.ProjectId && pm.MemberId == me));
+        return q.Where(t => t.AssigneeId == me);
     }
 
-    /// <summary>Clients the caller may see. Creative members only see clients of their projects / client teams.</summary>
+    /// <summary>Shoots the caller may see: all for tiers 1–2, the ones they film for tier 3.</summary>
+    public IQueryable<Shoot> Shoots()
+    {
+        var q = db.Shoots.AsQueryable();
+        if (SeesAll) return q;
+        var me = MemberId;
+        return q.Where(s => s.CinematographerId == me || db.Tasks.Any(t => t.ShootId == s.Id && t.AssigneeId == me));
+    }
+
+    /// <summary>Managerial reminders: tiers 1–2 see all; tier 3 never sees them.</summary>
+    public IQueryable<Reminder> Reminders()
+    {
+        if (!Has(Permission.ManageReminders)) return db.Reminders.Where(_ => false);
+        return db.Reminders.AsQueryable();
+    }
+
+    /// <summary>Clients the caller may see. Tier 3 only sees clients of their own tasks and shoots (names only).</summary>
     public IQueryable<Client> Clients()
     {
         var q = db.Clients.AsQueryable();
         if (_actor.IsSystem || Has(Permission.ViewAllClients)) return q;
-        var me = MemberId;
-        var clientIds = Projects().Where(p => p.ClientId != null).Select(p => p.ClientId!.Value);
-        return q.Where(c => clientIds.Contains(c.Id) || c.Team.Any(t => t.MemberId == me && !t.IsDeleted));
+        var taskClients = Tasks().Where(t => t.ClientId != null).Select(t => t.ClientId!.Value);
+        var shootClients = Shoots().Where(s => s.ClientId != null).Select(s => s.ClientId!.Value);
+        return q.Where(c => taskClients.Contains(c.Id) || shootClients.Contains(c.Id));
     }
-
-    /// <summary>Shoots the caller may see.</summary>
-    public IQueryable<Shoot> Shoots()
-    {
-        var q = db.Shoots.AsQueryable();
-        if (_actor.IsSystem || Has(Permission.ViewOrganisationCalendar)) return q;
-        var me = MemberId;
-        return q.Where(s => s.Crew.Any(c => c.MemberId == me && !c.IsDeleted));
-    }
-
-    public IQueryable<EditingAssignment> Edits()
-    {
-        var q = db.EditingAssignments.AsQueryable();
-        if (_actor.IsSystem || Has(Permission.ViewOrganisationCalendar)) return q;
-        var me = MemberId;
-        return q.Where(e => e.EditorId == me);
-    }
-
-    public async Task<Project> GetProjectAsync(Guid id, CancellationToken ct) =>
-        await Projects().FirstOrDefaultAsync(p => p.Id == id, ct) ?? throw new NotFoundException("Project", id);
 
     public async Task<WorkTask> GetTaskAsync(Guid id, CancellationToken ct) =>
         await Tasks().FirstOrDefaultAsync(t => t.Id == id, ct) ?? throw new NotFoundException("Task", id);
+
+    public async Task<Shoot> GetShootAsync(Guid id, CancellationToken ct) =>
+        await Shoots().FirstOrDefaultAsync(s => s.Id == id, ct) ?? throw new NotFoundException("Shoot", id);
 }

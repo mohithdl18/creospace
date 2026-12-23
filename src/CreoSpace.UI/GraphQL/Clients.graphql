@@ -1,12 +1,31 @@
-query Clients($search: String) {
-  clients(first: 100, search: $search) {
-    totalCount
-    nodes { id code businessName industry status primaryContactName email phone accountManager { displayName } }
-  }
-  # For the "N projects" count on each card.
-  projects(first: 500, where: { clientId: { neq: null }, status: { nin: [COMPLETED, CANCELLED, ARCHIVED] } }) { nodes { clientId } }
+query ClientList($search: String, $where: ClientFilterInput) {
+  clients(first: 500, search: $search, where: $where) { nodes { ...ClientCard } }
 }
 
-mutation CreateClient($input: ClientInput!) {
-  createClient(input: $input) { id code }
+fragment ClientCard on Client {
+  id code businessName industry primaryContactName phone email status logoUrl
+  website instagram facebook youTube linkedIn
 }
+
+query ClientDetail($id: UUID!) {
+  client(id: $id) {
+    ...ClientCard
+    address otherLink brandGuidelinesUrl internalNotes version logoFileId
+  }
+  clientFiles(clientId: $id) { id fileName contentType sizeBytes storage location category createdAtUtc }
+  tasks(first: 100, where: { clientId: { eq: $id } }, order: [{ dueDate: ASC }]) {
+    nodes { id key title phase stage dueDate completedAtUtc assignee { displayName } }
+  }
+  shoots(first: 50, where: { clientId: { eq: $id } }, order: [{ date: DESC }]) {
+    nodes { id title date startTime status hasData cinematographer { displayName } }
+  }
+}
+
+mutation CreateClient($input: ClientInput!) { createClient(input: $input) { id code } }
+mutation UpdateClient($id: UUID!, $input: ClientInput!, $version: Long) { updateClient(id: $id, input: $input, expectedVersion: $version) { id } }
+mutation ArchiveClient($id: UUID!, $archived: Boolean!) { archiveClient(id: $id, archived: $archived) { id status } }
+mutation DeleteClient($id: UUID!) { deleteClient(id: $id) }
+mutation SetClientLogo($id: UUID!, $fileId: UUID) { setClientLogo(clientId: $id, fileId: $fileId) { id } }
+mutation AddClientLink($id: UUID!, $name: String!, $url: String!, $category: String) { addClientLink(clientId: $id, name: $name, url: $url, category: $category) { id } }
+mutation DeleteFile($id: UUID!) { deleteFile(id: $id) }
+query FileDownloadUrl($id: UUID!) { fileDownloadUrl(id: $id) }

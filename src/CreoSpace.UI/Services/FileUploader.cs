@@ -5,27 +5,24 @@ using Microsoft.AspNetCore.Components.Forms;
 
 namespace CreoSpace.UI.Services;
 
-public sealed record UploadResult(Guid Id, string FileName, long SizeBytes, int VersionNumber);
+public sealed record UploadResult(Guid Id, string FileName, long SizeBytes);
 
-/// <summary>Streams picked files (desktop picker, phone camera or gallery) to POST /api/files with the signed-in token.</summary>
+/// <summary>Streams a picked file (desktop picker, phone camera or gallery) to POST /api/files as a client asset.</summary>
 public sealed class FileUploader(IHttpClientFactory factory, ApiOptions api)
 {
     public const string ClientName = "creo-api";
-    public const long MaxBytes = 200L * 1024 * 1024;
+    /// <summary>The server (and the tunnel in front of it) accepts about 95 MB per file.</summary>
+    public const long MaxBytes = 95L * 1024 * 1024;
 
-    public async Task<(UploadResult? Result, string? Error)> UploadAsync(IBrowserFile file, Guid? taskId = null, Guid? projectId = null,
-        Guid? clientId = null, string? category = null, Guid? previousVersionId = null, CancellationToken ct = default)
+    public async Task<(UploadResult? Result, string? Error)> UploadAsync(IBrowserFile file, Guid clientId, string? category = null, CancellationToken ct = default)
     {
-        if (file.Size > MaxBytes) return (null, $"{file.Name} is larger than 200 MB. Add it as a link (Drive, Frame.io…) instead.");
+        if (file.Size > MaxBytes) return (null, $"{file.Name} is larger than 95 MB. Add it as a link (Google Drive, Dropbox…) instead.");
         using var form = new MultipartFormDataContent();
         var content = new StreamContent(file.OpenReadStream(MaxBytes, ct));
         content.Headers.ContentType = new MediaTypeHeaderValue(string.IsNullOrWhiteSpace(file.ContentType) ? "application/octet-stream" : file.ContentType);
         form.Add(content, "file", file.Name);
-        if (taskId is { } t) form.Add(new StringContent(t.ToString()), "taskId");
-        if (projectId is { } p) form.Add(new StringContent(p.ToString()), "projectId");
-        if (clientId is { } c) form.Add(new StringContent(c.ToString()), "clientId");
+        form.Add(new StringContent(clientId.ToString()), "clientId");
         if (!string.IsNullOrWhiteSpace(category)) form.Add(new StringContent(category), "category");
-        if (previousVersionId is { } v) form.Add(new StringContent(v.ToString()), "previousVersionId");
 
         try
         {

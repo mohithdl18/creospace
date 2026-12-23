@@ -5,7 +5,7 @@ using CreoSpace.Domain.Clients;
 using CreoSpace.Domain.Common;
 using CreoSpace.Domain.Identity;
 using CreoSpace.Domain.Organisations;
-using CreoSpace.Domain.Scheduling;
+using CreoSpace.Domain.Production;
 using CreoSpace.Domain.Tasks;
 using HotChocolate.Resolvers;
 
@@ -50,15 +50,10 @@ public sealed class TaskObjectType : ObjectType<WorkTask>
     protected override void Configure(IObjectTypeDescriptor<WorkTask> d)
     {
         d.Name("Task");
-        d.Ignore(t => t.CustomFields);
         d.Ignore(t => t.IsDeleted);
         d.Ignore(t => t.DeletedAtUtc);
-        d.Field("customFields").Type<NonNullType<ListType<NonNullType<ObjectType<KeyValue>>>>>()
-            .Resolve(ctx => ctx.Parent<WorkTask>().CustomFields.Select(kv => new KeyValue(kv.Key, kv.Value)).ToList());
     }
 }
-
-public sealed record KeyValue(string Key, string Value);
 
 public sealed class MemberObjectType : ObjectType<Member>
 {
@@ -68,7 +63,7 @@ public sealed class MemberObjectType : ObjectType<Member>
         d.Ignore(m => m.DeletedAtUtc);
         d.Ignore(m => m.UserId);
         d.Field(m => m.Phone).RequirePermission(Permission.ManageMembers, p => ((Member)p).Id);
-        d.Field(m => m.Email).RequirePermission(Permission.ViewWorkload, p => ((Member)p).Id);
+        d.Field(m => m.Email).RequirePermission(Permission.ManageMembers, p => ((Member)p).Id);
     }
 }
 
@@ -78,10 +73,21 @@ public sealed class ClientObjectType : ObjectType<Client>
     {
         d.Ignore(c => c.IsDeleted);
         d.Ignore(c => c.DeletedAtUtc);
+        // Tier 3 sees client names only.
         d.Field(c => c.InternalNotes).RequirePermission(Permission.ViewAllClients);
         d.Field(c => c.Phone).RequirePermission(Permission.ViewAllClients);
         d.Field(c => c.Email).RequirePermission(Permission.ViewAllClients);
         d.Field(c => c.Address).RequirePermission(Permission.ViewAllClients);
+        d.Field(c => c.LogoFileId).IsProjected(true);
+        d.Field(c => c.Id).IsProjected(true);
+        // A signed, short-lived path to the logo image (prefix with the server address).
+        d.Field("logoUrl").Type<StringType>().Resolve(ctx =>
+        {
+            var c = ctx.Parent<Client>();
+            if (c.LogoFileId is not { } f) return null;
+            var signer = ctx.Service<Infrastructure.FileLinkSigner>();
+            return $"/api/files/{f}/download?t={Uri.EscapeDataString(signer.Sign(f, c.OrganisationId == Guid.Empty ? ctx.Service<AccessGuard>().OrganisationId : c.OrganisationId))}";
+        });
     }
 }
 
@@ -91,7 +97,8 @@ public sealed class ShootObjectType : ObjectType<Shoot>
     {
         d.Ignore(s => s.IsDeleted);
         d.Ignore(s => s.DeletedAtUtc);
-        d.Field(s => s.InternalComments).RequirePermission(Permission.ManageShoots);
+        d.Field(s => s.HasData).IsProjected(false).Resolve(ctx => ctx.Parent<Shoot>().DataReceivedAtUtc is not null);
+        d.Field(s => s.DataReceivedAtUtc).IsProjected(true);
     }
 }
 

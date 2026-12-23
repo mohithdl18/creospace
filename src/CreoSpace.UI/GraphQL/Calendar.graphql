@@ -1,0 +1,14 @@
+query CalendarRange($from: LocalDate!, $to: LocalDate!, $mineOnly: Boolean!) {
+  calendar(from: $from, to: $to, mineOnly: $mineOnly) {
+    kind id title date time endTime category clientName personId personName status isDone location deepLink
+  }
+}
+
+query ReminderById($from: LocalDate!, $to: LocalDate!, $id: UUID!) {
+  reminders(from: $from, to: $to, where: { id: { eq: $id } }) { id title notes date time memberId clientId isDone }
+}
+
+mutation CreateReminder($input: ReminderInput!) { createReminder(input: $input) { id } }
+mutation UpdateReminder($id: UUID!, $input: ReminderInput!) { updateReminder(id: $id, input: $input) { id } }
+mutation SetReminderDone($id: UUID!, $done: Boolean!) { setReminderDone(id: $id, done: $done) { id isDone } }
+mutation DeleteReminder($id: UUID!) { deleteReminder(id: $id) }

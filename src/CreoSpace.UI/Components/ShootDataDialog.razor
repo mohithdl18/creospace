@@ -1,0 +1,70 @@
+@inject ICreoSpaceClient Client
+@inject AppState State
+@inject ISnackbar Snackbar
+
+<MudDialog>
+    <DialogContent>
+        <div class="cs-form-grid">
+            <div class="full cs-card-sub">After the shoot: where the footage is, and what came back. The shoot's Production cards move to <b>Data handover</b>.</div>
+            <label class="cs-field full">Footage link *<input @bind="_link" @bind:event="oninput" placeholder="Google Drive / Dropbox / NAS folder link" /></label>
+            <label class="cs-field">Total size (GB)<input type="number" min="0" step="0.1" @bind="_size" /></label>
+            <label class="cs-field">Cards / drives used<input type="number" min="0" step="1" @bind="_cards" /></label>
+            <label class="cs-switch full"><input type="checkbox" @bind="_backup" /> Backup copy made</label>
+            <label class="cs-field full">Notes<textarea @bind="_notes" rows="2" placeholder="Best takes, audio issues, B-roll folder…"></textarea></label>
+            @if (State.Can("ManageTasks"))
+            {
+                <div class="cs-form-section">Editing</div>
+                <label class="cs-switch full"><input type="checkbox" @bind="_createEdit" /> Create an editing task on the Post-production board</label>
+                @if (_createEdit)
+                {
+                    <label class="cs-field">Editor
+                        <select @bind="_editorId"><option value="">Assign later</option>@foreach (var m in _members) { <option value="@m.Id">@m.DisplayName@(m.Designation is { } d ? $" · {d}" : "")</option> }</select>
+                    </label>
+                    <label class="cs-field">Edit due<input type="date" @bind="_editDue" /></label>
+                }
+            }
+            @if (_error is not null) { <div class="cs-error full">@_error</div> }
+        </div>
+    </DialogContent>
+    <DialogActions>
+        <button class="cs-btn ghost" @onclick="() => Dialog.Cancel()">Cancel</button>
+        <button class="cs-btn dark" disabled="@(_busy || string.IsNullOrWhiteSpace(_link))" @onclick="SaveAsync">Save data</button>
+    </DialogActions>
+</MudDialog>
+
+@code {
+    [CascadingParameter] private IMudDialogInstance Dialog { get; set; } = default!;
+    [Parameter, EditorRequired] public IShootRow Shoot { get; set; } = default!;
+
+    private string? _link, _notes, _error;
+    private decimal? _size;
+    private int? _cards;
+    private bool _backup, _createEdit, _busy;
+    private Guid? _editorId;
+    private DateTime? _editDue;
+    private IReadOnlyList<ILookups_Members_Nodes> _members = [];
+
+    protected override async Task OnInitializedAsync()
+    {
+        _link = Shoot.DataLink; _size = Shoot.DataSizeGb; _cards = Shoot.CardCount; _backup = Shoot.BackupDone; _notes = Shoot.DataNotes;
+        _createEdit = !Shoot.HasData && State.Can("ManageTasks");
+        _editDue = DateTime.Today.AddDays(3);
+        var lookups = await Client.Lookups.ExecuteAsync();
+        if (!lookups.IsErrorResult()) _members = lookups.Data!.Members?.Nodes ?? [];
+    }
+
+    private async Task SaveAsync()
+    {
+        _busy = true; _error = null;
+        var r = await Client.RecordShootData.ExecuteAsync(Shoot.Id, new ShootDataInput
+        {
+            DataLink = _link, DataSizeGb = _size, CardCount = _cards, BackupDone = _backup, Notes = _notes,
+            CreateEditTask = _createEdit, EditorId = _createEdit ? _editorId : null,
+            EditDueDate = _createEdit && _editDue is { } d ? DateOnly.FromDateTime(d) : null,
+        });
+        _busy = false;
+        if (r.IsErrorResult()) { _error = r.Errors[0].Message; return; }
+        Snackbar.Add(_createEdit ? "Data saved and editing task created" : "Data saved", Severity.Success);
+        Dialog.Close(DialogResult.Ok(true));
+    }
+}

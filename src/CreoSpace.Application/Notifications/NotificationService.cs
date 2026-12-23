@@ -26,7 +26,7 @@ public sealed class NotificationService(
 {
     /// <summary>
     /// Creates notifications, skipping recipients who already have one with the same dedupe key,
-    /// the actor themself, and categories the recipient has muted. Then pushes in-app + mobile.
+    /// and the actor themself. Then pushes in-app + mobile.
     /// </summary>
     public async Task NotifyAsync(IEnumerable<NotifyRequest> requests, CancellationToken ct)
     {
@@ -40,15 +40,11 @@ public sealed class NotificationService(
         var existing = await db.Notifications
             .Where(n => recipients.Contains(n.RecipientMemberId) && keys.Contains(n.DedupeKey))
             .Select(n => new { n.RecipientMemberId, n.DedupeKey }).ToListAsync(ct);
-        var muted = await db.NotificationPreferences
-            .Where(p => recipients.Contains(p.MemberId) && !p.InApp)
-            .Select(p => new { p.MemberId, p.Category }).ToListAsync(ct);
 
         var created = new List<Notification>();
         foreach (var r in list)
         {
             if (existing.Any(e => e.RecipientMemberId == r.RecipientMemberId && e.DedupeKey == r.DedupeKey)) continue;
-            if (muted.Any(m => m.MemberId == r.RecipientMemberId && m.Category == r.Category)) continue;
             var n = new Notification
             {
                 RecipientMemberId = r.RecipientMemberId,
@@ -89,12 +85,9 @@ public sealed class NotificationService(
     private async Task SendPushAsync(List<Notification> created, CancellationToken ct)
     {
         var ids = created.Select(n => n.RecipientMemberId).Distinct().ToList();
-        var mutedPush = await db.NotificationPreferences.Where(p => ids.Contains(p.MemberId) && !p.Push)
-            .Select(p => new { p.MemberId, p.Category }).ToListAsync(ct);
         var devices = await db.Devices.Where(d => ids.Contains(d.MemberId)).ToListAsync(ct);
         foreach (var n in created)
         {
-            if (mutedPush.Any(m => m.MemberId == n.RecipientMemberId && m.Category == n.Category)) continue;
             var tokens = devices.Where(d => d.MemberId == n.RecipientMemberId).Select(d => d.PushToken).ToList();
             if (tokens.Count == 0) continue;
             try { await push.SendAsync(tokens, n.Title, n.Body, n.DeepLink, ct); }
@@ -111,28 +104,6 @@ public sealed class NotificationService(
         var q = Mine().Where(n => n.ReadAtUtc == null);
         if (ids is { Count: > 0 }) q = q.Where(n => ids.Contains(n.Id));
         await q.ExecuteUpdateAsync(s => s.SetProperty(n => n.ReadAtUtc, DateTime.UtcNow), ct);
-    }
-
-    public sealed record PreferenceView(NotificationCategory Category, bool InApp, bool Push);
-
-    public async Task<IReadOnlyList<PreferenceView>> PreferencesAsync(CancellationToken ct)
-    {
-        var mine = await db.NotificationPreferences.Where(p => p.MemberId == guard.MemberId).ToListAsync(ct);
-        return Enum.GetValues<NotificationCategory>().Select(c =>
-        {
-            var p = mine.FirstOrDefault(x => x.Category == c);
-            return new PreferenceView(c, p?.InApp ?? true, p?.Push ?? true);
-        }).ToList();
-    }
-
-    public async Task<PreferenceView> SetPreferenceAsync(NotificationCategory category, bool inApp, bool push, CancellationToken ct)
-    {
-        var pref = await db.NotificationPreferences.FirstOrDefaultAsync(p => p.MemberId == guard.MemberId && p.Category == category, ct);
-        if (pref is null) db.NotificationPreferences.Add(pref = new NotificationPreference { MemberId = guard.MemberId, Category = category });
-        pref.InApp = inApp;
-        pref.Push = push;
-        await db.SaveChangesAsync(ct);
-        return new PreferenceView(category, inApp, push);
     }
 
     public async Task RegisterDeviceAsync(DevicePlatform platform, string token, CancellationToken ct)

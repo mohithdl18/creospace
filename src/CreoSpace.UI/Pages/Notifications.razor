@@ -6,35 +6,17 @@
 
 <PageHeader Title="Notifications" />
 
-<div style="display:flex;gap:10px;align-items:center;margin-bottom:14px">
-    <div class="cs-pill-group">
-        <button class="cs-pill @(_unreadOnly ? "" : "active")" @onclick="() => _unreadOnly = false">All</button>
-        <button class="cs-pill @(_unreadOnly ? "active" : "")" @onclick="() => _unreadOnly = true">Unread</button>
+<div class="cs-toolbar">
+    <div class="cs-seg" role="group" aria-label="Show">
+        @foreach (var (key, label) in Filters)
+        {
+            <button class="@(_filter == key ? "active" : "")" @onclick="() => _filter = key">@label</button>
+        }
     </div>
     <div class="cs-topbar-spacer"></div>
-    <button class="cs-btn ghost" @onclick="TogglePrefsAsync"><MudIcon Icon="@Icons.Material.Outlined.Tune" Size="Size.Small" />Settings</button>
     <button class="cs-btn ghost" disabled="@(State.UnreadNotifications == 0)" @onclick="() => MarkAsync(null)">Mark all as read</button>
 </div>
-
-@if (_prefs is not null)
-{
-    <div class="cs-card" style="margin-bottom:14px">
-        <div class="cs-card-head"><h3>Notification settings</h3><span class="cs-card-sub">Choose what reaches you in the app and on your phone.</span></div>
-        <table class="cs-table">
-            <thead><tr><th>Category</th><th>In app</th><th>Push</th></tr></thead>
-            <tbody>
-                @foreach (var p in _prefs)
-                {
-                    <tr>
-                        <td>@Format.Enum(p.Category)</td>
-                        <td><input type="checkbox" checked="@p.InApp" @onchange="e => SetPrefAsync(p.Category, (bool)e.Value!, p.Push)" aria-label="In-app @p.Category" /></td>
-                        <td><input type="checkbox" checked="@p.Push" @onchange="e => SetPrefAsync(p.Category, p.InApp, (bool)e.Value!)" aria-label="Push @p.Category" /></td>
-                    </tr>
-                }
-            </tbody>
-        </table>
-    </div>
-}
+<div class="cs-card-sub" style="margin:-4px 0 12px">Shoot schedules, shoot-day and footage reminders, editing and due-date reminders, and new tasks for you all arrive here.</div>
 
 @if (_error is not null) { <div class="cs-error">@_error <button class="cs-btn ghost sm" @onclick="LoadAsync">Retry</button></div> }
 else if (_items is null) { <div class="cs-skeleton" style="height:320px"></div> }
@@ -52,7 +34,7 @@ else
                         <div class="cs-li-sub">@(n.Body is null ? "" : $"{n.Body} · ")@Format.Relative(n.CreatedAtUtc)</div>
                     </div>
                     @if (n.IsPriority) { <span class="cs-chip danger">Priority</span> }
-                    <span class="cs-chip cs-hide-mobile">@Format.Enum(n.Category)</span>
+                    <span class="cs-chip cs-hide-mobile">@CategoryLabel(n.Category)</span>
                 </a>
             }
         </div>
@@ -62,19 +44,20 @@ else
 @code {
     private IReadOnlyList<INotifications_Notifications_Nodes>? _items;
     private string? _error;
-    private bool _unreadOnly;
-    private IReadOnlyList<INotificationPrefs_NotificationPreferences>? _prefs;
+    private string _filter = "all";
 
-    private async Task TogglePrefsAsync() =>
-        _prefs = _prefs is null ? (await Client.NotificationPrefs.ExecuteAsync()).Data?.NotificationPreferences ?? [] : null;
+    private static readonly (string Key, string Label)[] Filters =
+        [("all", "All"), ("unread", "Unread"), ("shoots", "Shoots"), ("editing", "Editing & due dates"), ("tasks", "New tasks"), ("reminders", "Reminders")];
 
-    private async Task SetPrefAsync(NotificationCategory category, bool inApp, bool push)
+    private IEnumerable<INotifications_Notifications_Nodes> Shown => (_items ?? []).Where(n => _filter switch
     {
-        await Client.SetNotificationPref.ExecuteAsync(category, inApp, push);
-        _prefs = (await Client.NotificationPrefs.ExecuteAsync()).Data?.NotificationPreferences ?? [];
-    }
-
-    private IEnumerable<INotifications_Notifications_Nodes> Shown => (_items ?? []).Where(n => !_unreadOnly || n.ReadAtUtc is null);
+        "unread" => n.ReadAtUtc is null,
+        "shoots" => n.Category is NotificationCategory.Schedule or NotificationCategory.Data,
+        "editing" => n.Category == NotificationCategory.Deadline,
+        "tasks" => n.Category == NotificationCategory.Assignment,
+        "reminders" => n.Category == NotificationCategory.Reminder,
+        _ => true,
+    });
 
     protected override async Task OnInitializedAsync()
     {
@@ -103,10 +86,19 @@ else
         NotificationCategory.Assignment => Icons.Material.Outlined.AssignmentInd,
         NotificationCategory.Deadline => Icons.Material.Outlined.Alarm,
         NotificationCategory.Schedule => Icons.Material.Outlined.Videocam,
-        NotificationCategory.Review => Icons.Material.Outlined.RateReview,
-        NotificationCategory.Mention => Icons.Material.Outlined.AlternateEmail,
-        NotificationCategory.Conflict => Icons.Material.Outlined.Warning,
+        NotificationCategory.Reminder => Icons.Material.Outlined.NotificationsActive,
+        NotificationCategory.Data => Icons.Material.Outlined.CloudDone,
         _ => Icons.Material.Outlined.Notifications,
+    };
+
+    private static string CategoryLabel(NotificationCategory c) => c switch
+    {
+        NotificationCategory.Assignment => "New task",
+        NotificationCategory.Deadline => "Due date",
+        NotificationCategory.Schedule => "Shoot",
+        NotificationCategory.Data => "Footage",
+        NotificationCategory.Reminder => "Reminder",
+        _ => "System",
     };
 
     private void OnNew(RealtimeNotification _) => InvokeAsync(async () => { await LoadAsync(); StateHasChanged(); });

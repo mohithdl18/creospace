@@ -2,11 +2,9 @@ using System.Text.Json;
 using CreoSpace.Domain.Clients;
 using CreoSpace.Domain.Operations;
 using CreoSpace.Domain.Organisations;
-using CreoSpace.Domain.Projects;
-using CreoSpace.Domain.Reviews;
-using CreoSpace.Domain.Scheduling;
+using CreoSpace.Domain.Planning;
+using CreoSpace.Domain.Production;
 using CreoSpace.Domain.Tasks;
-using CreoSpace.Domain.Workflows;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.ChangeTracking;
 using Microsoft.EntityFrameworkCore.Metadata.Builders;
@@ -78,54 +76,10 @@ internal sealed class ClientConfig : IEntityTypeConfiguration<Client>
         b.Property(x => x.BusinessName).HasMaxLength(200);
         b.HasIndex(x => new { x.OrganisationId, x.Code }).IsUnique();
         b.HasOne(x => x.AccountManager).WithMany().HasForeignKey(x => x.AccountManagerId).OnDelete(DeleteBehavior.SetNull);
-        b.HasMany(x => x.Team).WithOne().HasForeignKey(x => x.ClientId);
+        foreach (var link in new[] { nameof(Client.Website), nameof(Client.Instagram), nameof(Client.Facebook), nameof(Client.YouTube), nameof(Client.LinkedIn), nameof(Client.OtherLink) })
+            b.Property(link).HasMaxLength(500);
         b.HasIndex(x => x.BusinessName).HasMethod("gin").HasOperators("gin_trgm_ops");
     }
-}
-
-internal sealed class ClientTeamConfig : IEntityTypeConfiguration<ClientTeamMember>
-{
-    public void Configure(EntityTypeBuilder<ClientTeamMember> b) =>
-        b.HasIndex(x => new { x.ClientId, x.MemberId }).IsUnique().HasFilter("\"IsDeleted\" = false");
-}
-
-internal sealed class ProjectConfig : IEntityTypeConfiguration<Project>
-{
-    public void Configure(EntityTypeBuilder<Project> b)
-    {
-        b.Property(x => x.Key).HasMaxLength(10);
-        b.Property(x => x.Name).HasMaxLength(200);
-        b.HasIndex(x => new { x.OrganisationId, x.Key }).IsUnique();
-        b.HasOne(x => x.Client).WithMany().HasForeignKey(x => x.ClientId).OnDelete(DeleteBehavior.Restrict);
-        b.HasOne(x => x.ProjectManager).WithMany().HasForeignKey(x => x.ProjectManagerId).OnDelete(DeleteBehavior.SetNull);
-        b.HasOne(x => x.Workflow).WithMany().HasForeignKey(x => x.WorkflowId).OnDelete(DeleteBehavior.Restrict);
-        b.HasMany(x => x.Members).WithOne().HasForeignKey(x => x.ProjectId);
-        b.HasMany(x => x.Milestones).WithOne().HasForeignKey(x => x.ProjectId);
-    }
-}
-
-internal sealed class ProjectMemberConfig : IEntityTypeConfiguration<ProjectMember>
-{
-    public void Configure(EntityTypeBuilder<ProjectMember> b)
-    {
-        b.HasIndex(x => new { x.ProjectId, x.MemberId }).IsUnique().HasFilter("\"IsDeleted\" = false");
-        b.HasIndex(x => x.MemberId);
-        b.HasOne(x => x.Member).WithMany().HasForeignKey(x => x.MemberId);
-    }
-}
-
-internal sealed class WorkflowConfig : IEntityTypeConfiguration<Workflow>
-{
-    public void Configure(EntityTypeBuilder<Workflow> b)
-    {
-        b.HasMany(x => x.Stages).WithOne().HasForeignKey(x => x.WorkflowId);
-        b.HasMany(x => x.Transitions).WithOne().HasForeignKey(x => x.WorkflowId);
-    }
-}
-
-internal sealed class SprintConfig : IEntityTypeConfiguration<Sprint>
-{
-    public void Configure(EntityTypeBuilder<Sprint> b) => b.HasIndex(x => new { x.ProjectId, x.State });
 }
 
 internal sealed class TaskConfig : IEntityTypeConfiguration<WorkTask>
@@ -135,55 +89,16 @@ internal sealed class TaskConfig : IEntityTypeConfiguration<WorkTask>
         b.ToTable("Tasks");
         b.Property(x => x.Title).HasMaxLength(300);
         b.Property(x => x.Key).HasMaxLength(24);
-        b.Property(x => x.EstimatedHours).HasPrecision(8, 2);
-        b.Property(x => x.LoggedHours).HasPrecision(8, 2);
-        b.Property(x => x.CustomFields).AsJsonb();
+        b.Property(x => x.Link).HasMaxLength(1000);
         b.HasIndex(x => new { x.OrganisationId, x.Key }).IsUnique();
-        b.HasIndex(x => new { x.ProjectId, x.StageId, x.Rank });
+        b.HasIndex(x => new { x.OrganisationId, x.Phase, x.Stage, x.Rank });
         b.HasIndex(x => new { x.AssigneeId, x.DueDate });
-        b.HasIndex(x => x.ParentTaskId);
-        b.HasIndex(x => x.SprintId);
+        b.HasIndex(x => x.ShootId);
         b.HasIndex(x => x.Title).HasMethod("gin").HasOperators("gin_trgm_ops");
-        b.HasOne(x => x.Project).WithMany().HasForeignKey(x => x.ProjectId).OnDelete(DeleteBehavior.Restrict);
-        b.HasOne(x => x.Client).WithMany().HasForeignKey(x => x.ClientId).OnDelete(DeleteBehavior.Restrict);
-        b.HasOne(x => x.TaskType).WithMany().HasForeignKey(x => x.TaskTypeId).OnDelete(DeleteBehavior.Restrict);
-        b.HasOne(x => x.ParentTask).WithMany().HasForeignKey(x => x.ParentTaskId).OnDelete(DeleteBehavior.Restrict);
-        b.HasOne(x => x.Epic).WithMany().HasForeignKey(x => x.EpicId).OnDelete(DeleteBehavior.SetNull);
-        b.HasOne(x => x.Sprint).WithMany().HasForeignKey(x => x.SprintId).OnDelete(DeleteBehavior.SetNull);
-        b.HasOne(x => x.Stage).WithMany().HasForeignKey(x => x.StageId).OnDelete(DeleteBehavior.Restrict);
+        b.HasOne(x => x.Client).WithMany().HasForeignKey(x => x.ClientId).OnDelete(DeleteBehavior.SetNull);
         b.HasOne(x => x.Assignee).WithMany().HasForeignKey(x => x.AssigneeId).OnDelete(DeleteBehavior.SetNull);
-        b.HasMany(x => x.Collaborators).WithOne().HasForeignKey(x => x.TaskId);
-        b.HasMany(x => x.Checklist).WithOne().HasForeignKey(x => x.TaskId);
+        b.HasOne(x => x.Shoot).WithMany().HasForeignKey(x => x.ShootId).OnDelete(DeleteBehavior.SetNull);
     }
-}
-
-internal sealed class TaskCommentConfig : IEntityTypeConfiguration<TaskComment>
-{
-    public void Configure(EntityTypeBuilder<TaskComment> b)
-    {
-        b.HasIndex(x => x.TaskId);
-        b.HasOne(x => x.Author).WithMany().HasForeignKey(x => x.AuthorId);
-    }
-}
-
-internal sealed class TaskHistoryConfig : IEntityTypeConfiguration<TaskHistory>
-{
-    public void Configure(EntityTypeBuilder<TaskHistory> b) => b.HasIndex(x => new { x.TaskId, x.AtUtc });
-}
-
-internal sealed class TimeLogConfig : IEntityTypeConfiguration<TimeLog>
-{
-    public void Configure(EntityTypeBuilder<TimeLog> b)
-    {
-        b.Property(x => x.Hours).HasPrecision(6, 2);
-        b.HasIndex(x => new { x.MemberId, x.Date });
-    }
-}
-
-internal sealed class TaskDependencyConfig : IEntityTypeConfiguration<TaskDependency>
-{
-    public void Configure(EntityTypeBuilder<TaskDependency> b) =>
-        b.HasIndex(x => new { x.TaskId, x.DependsOnTaskId }).IsUnique().HasFilter("\"IsDeleted\" = false");
 }
 
 internal sealed class ShootConfig : IEntityTypeConfiguration<Shoot>
@@ -191,92 +106,28 @@ internal sealed class ShootConfig : IEntityTypeConfiguration<Shoot>
     public void Configure(EntityTypeBuilder<Shoot> b)
     {
         b.Property(x => x.Title).HasMaxLength(200);
-        b.HasIndex(x => new { x.OrganisationId, x.Code }).IsUnique();
-        b.HasIndex(x => new { x.OrganisationId, x.StartUtc });
-        b.Ignore(x => x.BlockStartUtc);
-        b.Ignore(x => x.IsActiveForScheduling);
-        b.OwnsMany(x => x.ProductionChecklist, c => c.ToJson());
-        b.HasOne(x => x.Client).WithMany().HasForeignKey(x => x.ClientId).OnDelete(DeleteBehavior.Restrict);
-        b.HasOne(x => x.Project).WithMany().HasForeignKey(x => x.ProjectId).OnDelete(DeleteBehavior.Restrict);
-        b.HasOne(x => x.Task).WithMany().HasForeignKey(x => x.TaskId).OnDelete(DeleteBehavior.SetNull);
-        b.HasMany(x => x.Crew).WithOne(x => x.Shoot).HasForeignKey(x => x.ShootId);
-        b.HasMany(x => x.Equipment).WithOne().HasForeignKey(x => x.ShootId);
+        b.Property(x => x.Location).HasMaxLength(300);
+        b.Property(x => x.MoodboardUrl).HasMaxLength(1000);
+        b.Property(x => x.DataLink).HasMaxLength(1000);
+        b.Property(x => x.DataSizeGb).HasPrecision(10, 2);
+        b.Ignore(x => x.HasData);
+        b.HasIndex(x => new { x.OrganisationId, x.Date });
+        b.HasIndex(x => x.CinematographerId);
+        b.HasOne(x => x.Client).WithMany().HasForeignKey(x => x.ClientId).OnDelete(DeleteBehavior.SetNull);
+        b.HasOne(x => x.Cinematographer).WithMany().HasForeignKey(x => x.CinematographerId).OnDelete(DeleteBehavior.SetNull);
+        b.HasOne(x => x.DataReceivedBy).WithMany().HasForeignKey(x => x.DataReceivedById).OnDelete(DeleteBehavior.SetNull);
     }
 }
 
-internal sealed class ShootCrewConfig : IEntityTypeConfiguration<ShootCrewAssignment>
+internal sealed class ReminderConfig : IEntityTypeConfiguration<Reminder>
 {
-    public void Configure(EntityTypeBuilder<ShootCrewAssignment> b)
+    public void Configure(EntityTypeBuilder<Reminder> b)
     {
-        b.HasIndex(x => new { x.MemberId, x.ShootId });
-        b.HasOne(x => x.Member).WithMany().HasForeignKey(x => x.MemberId);
-    }
-}
-
-internal sealed class EquipmentBookingConfig : IEntityTypeConfiguration<EquipmentBooking>
-{
-    public void Configure(EntityTypeBuilder<EquipmentBooking> b)
-    {
-        b.HasIndex(x => new { x.EquipmentId, x.StartUtc });
-        b.HasOne(x => x.Equipment).WithMany().HasForeignKey(x => x.EquipmentId);
-    }
-}
-
-internal sealed class EditingAssignmentConfig : IEntityTypeConfiguration<EditingAssignment>
-{
-    public void Configure(EntityTypeBuilder<EditingAssignment> b)
-    {
-        b.Property(x => x.EstimatedHours).HasPrecision(8, 2);
-        b.HasIndex(x => new { x.OrganisationId, x.Code }).IsUnique();
-        b.HasIndex(x => new { x.OrganisationId, x.SourceKey }).IsUnique().HasFilter("\"SourceKey\" IS NOT NULL");
-        b.HasIndex(x => new { x.EditorId, x.DeadlineUtc });
-        b.HasIndex(x => x.TaskId).IsUnique();
-        b.HasOne(x => x.Task).WithMany().HasForeignKey(x => x.TaskId);
-        b.HasOne(x => x.Shoot).WithMany().HasForeignKey(x => x.ShootId).OnDelete(DeleteBehavior.SetNull);
-        b.HasOne(x => x.Editor).WithMany().HasForeignKey(x => x.EditorId).OnDelete(DeleteBehavior.SetNull);
-    }
-}
-
-internal sealed class LeaveConfig : IEntityTypeConfiguration<EmployeeLeave>
-{
-    public void Configure(EntityTypeBuilder<EmployeeLeave> b)
-    {
-        b.HasIndex(x => new { x.MemberId, x.StartUtc });
-        b.HasOne(x => x.Member).WithMany().HasForeignKey(x => x.MemberId);
-    }
-}
-
-internal sealed class CalendarEventConfig : IEntityTypeConfiguration<CalendarEvent>
-{
-    public void Configure(EntityTypeBuilder<CalendarEvent> b) => b.HasIndex(x => new { x.OrganisationId, x.StartUtc });
-}
-
-internal sealed class DeliverableConfig : IEntityTypeConfiguration<Deliverable>
-{
-    public void Configure(EntityTypeBuilder<Deliverable> b)
-    {
-        b.HasIndex(x => x.TaskId);
-        b.HasOne(x => x.Task).WithMany().HasForeignKey(x => x.TaskId);
-        b.HasMany(x => x.Versions).WithOne().HasForeignKey(x => x.DeliverableId);
-    }
-}
-
-internal sealed class DeliverableVersionConfig : IEntityTypeConfiguration<DeliverableVersion>
-{
-    public void Configure(EntityTypeBuilder<DeliverableVersion> b)
-    {
-        b.HasIndex(x => new { x.DeliverableId, x.Number }).IsUnique();
-        b.HasOne(x => x.SubmittedBy).WithMany().HasForeignKey(x => x.SubmittedById);
-    }
-}
-
-internal sealed class ReviewCommentConfig : IEntityTypeConfiguration<ReviewComment>
-{
-    public void Configure(EntityTypeBuilder<ReviewComment> b)
-    {
-        b.Property(x => x.TimestampSeconds).HasPrecision(10, 3);
-        b.HasIndex(x => x.DeliverableVersionId);
-        b.HasOne(x => x.Author).WithMany().HasForeignKey(x => x.AuthorId);
+        b.Property(x => x.Title).HasMaxLength(300);
+        b.HasIndex(x => new { x.OrganisationId, x.Date });
+        b.HasIndex(x => new { x.MemberId, x.Date });
+        b.HasOne(x => x.Member).WithMany().HasForeignKey(x => x.MemberId).OnDelete(DeleteBehavior.Cascade);
+        b.HasOne(x => x.Client).WithMany().HasForeignKey(x => x.ClientId).OnDelete(DeleteBehavior.SetNull);
     }
 }
 
@@ -294,12 +145,6 @@ internal sealed class DeviceConfig : IEntityTypeConfiguration<DeviceRegistration
     public void Configure(EntityTypeBuilder<DeviceRegistration> b) => b.HasIndex(x => x.PushToken).IsUnique();
 }
 
-internal sealed class AutomationLogConfig : IEntityTypeConfiguration<AutomationExecutionLog>
-{
-    public void Configure(EntityTypeBuilder<AutomationExecutionLog> b) =>
-        b.HasIndex(x => new { x.RuleId, x.IdempotencyKey }).IsUnique();
-}
-
 internal sealed class AuditLogConfig : IEntityTypeConfiguration<AuditLog>
 {
     public void Configure(EntityTypeBuilder<AuditLog> b)
@@ -314,23 +159,7 @@ internal sealed class FileAssetConfig : IEntityTypeConfiguration<FileAsset>
 {
     public void Configure(EntityTypeBuilder<FileAsset> b)
     {
-        b.HasIndex(x => new { x.OrganisationId, x.ProjectId });
-        b.HasIndex(x => x.TaskId);
+        b.HasIndex(x => new { x.OrganisationId, x.ClientId });
         b.HasIndex(x => x.FileName).HasMethod("gin").HasOperators("gin_trgm_ops");
     }
-}
-
-internal sealed class SavedViewConfig : IEntityTypeConfiguration<SavedView>
-{
-    public void Configure(EntityTypeBuilder<SavedView> b)
-    {
-        b.Property(x => x.StateJson).HasColumnType("jsonb");
-        b.HasIndex(x => new { x.MemberId, x.Page });
-    }
-}
-
-internal sealed class StageSnapshotConfig : IEntityTypeConfiguration<StageSnapshot>
-{
-    public void Configure(EntityTypeBuilder<StageSnapshot> b) =>
-        b.HasIndex(x => new { x.ProjectId, x.Date, x.StageId }).IsUnique();
 }

@@ -98,13 +98,18 @@ jobs:
           echo "ok=true" >> "$GITHUB_OUTPUT"
       - if: steps.key.outputs.ok == 'true'
         run: dotnet workload install maui-android
+      - name: Android SDK pieces this app targets (platform + build tools)
+        if: steps.key.outputs.ok == 'true'
+        run: >
+          dotnet build src/CreoSpace.App -t:InstallAndroidDependencies -f net10.0-android -p:CreoTarget=net10.0-android
+          -p:AndroidSdkDirectory="$ANDROID_HOME" -p:AcceptAndroidSDKLicenses=true
       - name: Build signed APK
         if: steps.key.outputs.ok == 'true'
         env:
           STORE_PASS: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
           KEY_PASS: ${{ secrets.ANDROID_KEY_PASSWORD }}
         run: >
-          dotnet publish src/CreoSpace.App -f net10.0-android -c Release -p:CreoTarget=net10.0-android -p:AndroidPackageFormats=apk
+          dotnet publish src/CreoSpace.App -f net10.0-android -c Release -p:CreoTarget=net10.0-android -p:AndroidPackageFormats=apk -p:AndroidSdkDirectory="$ANDROID_HOME"
           -p:AndroidKeyStore=true -p:AndroidSigningKeyStore="$RUNNER_TEMP/creospace.keystore"
           -p:AndroidSigningKeyAlias=${{ secrets.ANDROID_KEY_ALIAS }}
           -p:AndroidSigningStorePass=env:STORE_PASS -p:AndroidSigningKeyPass=env:KEY_PASS

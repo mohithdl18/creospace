@@ -1,0 +1,101 @@
+@inject ICreoSpaceClient Client
+@inject AppState State
+@inject ISnackbar Snackbar
+
+<MudDialog>
+    <DialogContent>
+        @if (_loading) { <div class="cs-skeleton" style="height:240px"></div> }
+        else
+        {
+            <div class="cs-form-grid">
+                <div class="full"><span class="cs-chip"><span class="cs-swatch cat-mgr"></span>Managerial · shows on the calendar only</span></div>
+                <label class="cs-field full">Reminder *<input @bind="_title" @bind:event="oninput" maxlength="300" placeholder="e.g. Send December invoice to Le Kéne" /></label>
+                <label class="cs-field">Date *<input type="date" @bind="_date" /></label>
+                <label class="cs-field">Time <span class="cs-card-sub">(optional)</span><input type="time" @bind="_time" /></label>
+                <label class="cs-field">For
+                    <select @bind="_memberId">
+                        @foreach (var m in _managers) { <option value="@m.Id">@m.DisplayName@(m.Id == State.Me?.Member.Id ? " (me)" : "")</option> }
+                    </select>
+                </label>
+                <label class="cs-field">Client
+                    <select @bind="_clientId"><option value="">None</option>@foreach (var c in _clients) { <option value="@c.Id">@c.BusinessName</option> }</select>
+                </label>
+                <label class="cs-field full">Notes<textarea @bind="_notes" rows="2"></textarea></label>
+                @if (_error is not null) { <div class="cs-error full">@_error</div> }
+            </div>
+        }
+    </DialogContent>
+    <DialogActions>
+        @if (ReminderId is not null)
+        {
+            <button class="cs-btn ghost" style="color:var(--cs-danger);margin-right:auto" disabled="@_busy" @onclick="DeleteAsync">Delete</button>
+        }
+        <button class="cs-btn ghost" @onclick="() => Dialog.Cancel()">Cancel</button>
+        <button class="cs-btn dark" disabled="@(_busy || string.IsNullOrWhiteSpace(_title) || _date is null)" @onclick="SaveAsync">@(ReminderId is null ? "Add reminder" : "Save")</button>
+    </DialogActions>
+</MudDialog>
+
+@code {
+    [CascadingParameter] private IMudDialogInstance Dialog { get; set; } = default!;
+    [Parameter] public Guid? ReminderId { get; set; }
+    [Parameter] public DateOnly? Date { get; set; }
+
+    private IReadOnlyList<ILookups_Members_Nodes> _managers = [];
+    private IReadOnlyList<ILookups_Clients_Nodes> _clients = [];
+    private string _title = "";
+    private string? _notes, _error;
+    private DateTime? _date;
+    private TimeOnly? _time;
+    private Guid? _memberId, _clientId;
+    private bool _loading = true, _busy;
+
+    protected override async Task OnInitializedAsync()
+    {
+        _date = (Date ?? Work.Today).ToDateTime(TimeOnly.MinValue);
+        _memberId = State.Me?.Member.Id;
+        var lookups = await Client.Lookups.ExecuteAsync();
+        if (!lookups.IsErrorResult())
+        {
+            _managers = (lookups.Data!.Members?.Nodes ?? []).Where(m => m.Tier != AccountTier.Creative).ToList();
+            _clients = lookups.Data.Clients?.Nodes ?? [];
+        }
+        if (ReminderId is { } id && Date is { } d)
+        {
+            var r = await Client.ReminderById.ExecuteAsync(d, d, id);
+            if (r.Data?.Reminders.FirstOrDefault() is { } rem)
+            {
+                _title = rem.Title; _notes = rem.Notes; _date = rem.Date.ToDateTime(TimeOnly.MinValue);
+                _time = rem.Time; _memberId = rem.MemberId; _clientId = rem.ClientId;
+            }
+        }
+        _loading = false;
+    }
+
+    private ReminderInput Input() => new()
+    {
+        Title = _title.Trim(), Date = DateOnly.FromDateTime(_date!.Value), Time = _time,
+        Notes = _notes, MemberId = _memberId, ClientId = _clientId,
+    };
+
+    private async Task SaveAsync()
+    {
+        _busy = true; _error = null;
+        IReadOnlyList<IClientError> errors = ReminderId is { } id
+            ? (await Client.UpdateReminder.ExecuteAsync(id, Input())).Errors
+            : (await Client.CreateReminder.ExecuteAsync(Input())).Errors;
+        _busy = false;
+        if (errors.Count > 0) { _error = errors[0].Message; return; }
+        Snackbar.Add(ReminderId is null ? "Reminder added" : "Reminder saved", Severity.Success);
+        Dialog.Close(DialogResult.Ok(true));
+    }
+
+    private async Task DeleteAsync()
+    {
+        _busy = true;
+        var r = await Client.DeleteReminder.ExecuteAsync(ReminderId!.Value);
+        _busy = false;
+        if (r.IsErrorResult()) { _error = r.Errors[0].Message; return; }
+        Snackbar.Add("Reminder deleted", Severity.Success);
+        Dialog.Close(DialogResult.Ok(true));
+    }
+}

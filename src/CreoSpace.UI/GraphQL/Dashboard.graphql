@@ -1,12 +1,9 @@
 query Dashboard {
   dashboard {
-    role
-    metrics { key label value drillDown }
-    focusTasks { id key title projectName clientName dueDate stage priority isBlocked isOverdue }
-    shoots { id code title startUtc endUtc location clientName status crew }
-    workload { memberId displayName department capacityHours committedHours utilisationPercent state activeTasks overdueTasks }
-    monthly { month shootsCompleted tasksCompleted deliverablesApproved }
-    activity { atUtc actor text deepLink }
-    projectHealth { projectId totalTasks doneTasks overdueTasks percentComplete health }
+    today shootsToday shootsThisWeek tasksDueToday overdueTasks inEditing inReview awaitingData activeClients
+    stages { phase stage label count }
+    upcomingShoots { id title date startTime location clientName cinematographerName hasData status }
+    dueSoon { id key title phase stageLabel dueDate clientName assigneeName }
+    remindersToday { id title time isDone }
   }
 }

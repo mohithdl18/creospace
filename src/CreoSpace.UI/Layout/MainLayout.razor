@@ -31,24 +31,7 @@ else
                 </button>
             </div>
             <div class="cs-rail-scroll">
-                @foreach (var group in Groups)
-                {
-                    var items = VisibleNav.Where(n => n.Group == group).ToList();
-                    if (items.Count == 0) continue;
-                    if (group == NavGroup.Admin)
-                    {
-                        var open = _adminOpen ?? items.Any(i => IsCurrent(i.Href));
-                        <button class="cs-nav-heading cs-nav-heading-btn" aria-expanded="@open" @onclick="() => _adminOpen = !open">
-                            <span>@GroupTitle(group)</span>
-                            <MudIcon Class="cs-nav-chevron" Icon="@(open ? Icons.Material.Outlined.ExpandLess : Icons.Material.Outlined.ExpandMore)" Size="Size.Small" />
-                        </button>
-                        // Closed: hidden only while labels show; the icon rail always lists them.
-                        @foreach (var item in items) { <div class="@(open ? "" : "cs-nav-closed")">@NavEntry(item)</div> }
-                        continue;
-                    }
-                    <div class="cs-nav-heading" role="presentation"><span>@GroupTitle(group)</span></div>
-                    @foreach (var item in items) { @NavEntry(item) }
-                }
+                @foreach (var item in VisibleNav) { @NavEntry(item) }
             </div>
         </nav>
 
@@ -60,7 +43,7 @@ else
                 </div>
                 <div class="cs-topbar-spacer"></div>
                 <GlobalSearch />
-                @if (State.Can("CreateTasks"))
+                @if (State.Can("ManageTasks"))
                 {
                     <button class="cs-btn dark cs-hide-mobile" @onclick="QuickCreateAsync"><MudIcon Icon="@Icons.Material.Filled.Add" Size="Size.Small" /> New task</button>
                 }
@@ -70,7 +53,8 @@ else
                 </a>
                 <MudMenu AnchorOrigin="Origin.BottomRight" TransformOrigin="Origin.TopRight">
                     <ActivatorContent>
-                        <div class="cs-avatar" title="@State.Me?.Member.DisplayName" style="cursor:pointer">@Format.Initials(State.Me?.Member.DisplayName ?? "?")</div>
+                        @* MudBlazor 9: a custom activator must open the menu itself. *@
+                        <button type="button" class="cs-avatar" title="@State.Me?.Member.DisplayName" aria-label="Profile menu" @onclick="context.ToggleAsync">@Format.Initials(State.Me?.Member.DisplayName ?? "?")</button>
                     </ActivatorContent>
                     <ChildContent>
                         <div style="padding:12px 16px;min-width:220px">
@@ -126,7 +110,7 @@ else
 
         <nav class="cs-bottom-nav" aria-label="Mobile navigation">
             <NavLink href="/" Match="NavLinkMatch.All"><MudIcon Icon="@Icons.Material.Outlined.SpaceDashboard" />Home</NavLink>
-            <NavLink href="/my-tasks"><MudIcon Icon="@Icons.Material.Outlined.TaskAlt" />My Tasks</NavLink>
+            <NavLink href="/tasks"><MudIcon Icon="@Icons.Material.Outlined.ViewKanban" />Tasks</NavLink>
             <NavLink href="/calendar"><MudIcon Icon="@Icons.Material.Outlined.CalendarMonth" />Calendar</NavLink>
             <NavLink href="/notifications"><MudIcon Icon="@Icons.Material.Outlined.Notifications" /><span>Alerts</span>@if (State.UnreadNotifications > 0) { <span class="cs-dot"></span> }</NavLink>
             <NavLink href="/more"><MudIcon Icon="@Icons.Material.Outlined.Menu" />More</NavLink>
@@ -137,52 +121,25 @@ else
 @code {
     private bool _ready;
     private bool _compact;
-    private bool? _adminOpen; // null = open only while you are on an admin screen
     private PageTitleState PageTitle { get; } = new();
 
-    public enum NavGroup { Work, Production, Team, Admin }
-
-    public static readonly NavGroup[] Groups = [NavGroup.Work, NavGroup.Production, NavGroup.Team, NavGroup.Admin];
-
-    public static string GroupTitle(NavGroup g) => g switch
-    {
-        NavGroup.Work => "Work",
-        NavGroup.Production => "Clients & production",
-        NavGroup.Team => "Team",
-        _ => "Admin",
-    };
-
-    public sealed record NavItem(string Label, string Href, string Icon, string? Permission, NavGroup Group);
+    public sealed record NavItem(string Label, string Href, string Icon, string? Permission);
 
     /// <summary>
-    /// Navigation adapts to the account tier (§6). Only screens that are built and wired to the API appear here.
-    /// Notifications live on the bell in the top bar (and the Alerts tab on phones), so they are not repeated here.
+    /// The seven screens. Clients and Team are for tiers 1–2 (the server enforces this too); tier 3 sees their own
+    /// tasks, shoots and calendar.
     /// </summary>
     private static readonly (string Key, string What)[] Shortcuts = [("Ctrl/⌘ K", "Search"), ("/", "Search"), ("N", "New task"), ("?", "Show / hide this list"), ("Esc", "Close search")];
 
     public static readonly NavItem[] AllNav =
     [
-        new("Overview", "/", Icons.Material.Outlined.SpaceDashboard, null, NavGroup.Work),
-        new("My Tasks", "/my-tasks", Icons.Material.Outlined.TaskAlt, null, NavGroup.Work),
-        new("Board", "/board", Icons.Material.Outlined.ViewKanban, null, NavGroup.Work),
-        new("Backlog & Sprints", "/backlog", Icons.Material.Outlined.ViewList, null, NavGroup.Work),
-        new("Calendar", "/calendar", Icons.Material.Outlined.CalendarMonth, null, NavGroup.Work),
-
-        new("Clients", "/clients", Icons.Material.Outlined.Storefront, null, NavGroup.Production),
-        new("Projects", "/projects", Icons.Material.Outlined.FolderOpen, null, NavGroup.Production),
-        new("Shoots", "/shoots", Icons.Material.Outlined.Videocam, null, NavGroup.Production),
-        new("Editing", "/editing", Icons.Material.Outlined.Movie, null, NavGroup.Production),
-        new("Reviews", "/reviews", Icons.Material.Outlined.RateReview, null, NavGroup.Production),
-        new("Files", "/files", Icons.Material.Outlined.Folder, null, NavGroup.Production),
-
-        new("Team", "/team", Icons.Material.Outlined.Groups, null, NavGroup.Team),
-        new("Workload", "/workload", Icons.Material.Outlined.Speed, "ViewWorkload", NavGroup.Team),
-        new("Equipment", "/equipment", Icons.Material.Outlined.CameraAlt, "ManageShoots", NavGroup.Team),
-        new("Reports", "/reports", Icons.Material.Outlined.Insights, "ViewReports", NavGroup.Team),
-
-        new("Automations", "/automations", Icons.Material.Outlined.Bolt, "ManageAutomations", NavGroup.Admin),
-        new("Workspace", "/workspace", Icons.Material.Outlined.Business, "ManageOrganisationSettings", NavGroup.Admin),
-        new("Settings", "/settings", Icons.Material.Outlined.Settings, "ManageWorkflows", NavGroup.Admin),
+        new("Overview", "/", Icons.Material.Outlined.SpaceDashboard, null),
+        new("Tasks board", "/tasks", Icons.Material.Outlined.ViewKanban, null),
+        new("Calendar", "/calendar", Icons.Material.Outlined.CalendarMonth, null),
+        new("Production", "/production", Icons.Material.Outlined.Videocam, null),
+        new("Clients", "/clients", Icons.Material.Outlined.Storefront, "ViewAllClients"),
+        new("Team", "/team", Icons.Material.Outlined.Groups, "ManageMembers"),
+        new("Notifications", "/notifications", Icons.Material.Outlined.Notifications, null),
     ];
 
     private bool IsCurrent(string href)
@@ -196,6 +153,10 @@ else
         <NavLink class="cs-nav-item" href="@item.Href" Match="@(item.Href == "/" ? NavLinkMatch.All : NavLinkMatch.Prefix)" title="@item.Label">
             <MudIcon Icon="@item.Icon" />
             <span class="cs-nav-label">@item.Label</span>
+            @if (item.Href == "/notifications" && State.UnreadNotifications > 0)
+            {
+                <span class="cs-nav-badge">@(State.UnreadNotifications > 99 ? "99+" : State.UnreadNotifications.ToString())</span>
+            }
         </NavLink>
     };
 
@@ -241,7 +202,7 @@ else
 
     private async Task QuickCreateAsync()
     {
-        var dialog = await Dialogs.ShowAsync<CreateTaskDialog>("New task");
+        var dialog = await Dialogs.ShowAsync<TaskDialog>("New task");
         await dialog.Result;
     }
 
@@ -293,7 +254,7 @@ else
     [JSInvokable]
     public Task OnShortcut(string key) => InvokeAsync(async () =>
     {
-        if (key == "n" && State.Can("CreateTasks")) await QuickCreateAsync();
+        if (key == "n" && State.Can("ManageTasks")) await QuickCreateAsync();
         else if (key == "?") { _showShortcuts = !_showShortcuts; StateHasChanged(); }
     });
 

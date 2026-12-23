@@ -1,0 +1,20 @@
+query BoardTasks($phase: TaskPhase!) {
+  tasks(first: 1000, where: { phase: { eq: $phase } }, order: [{ rank: ASC }]) {
+    nodes { ...BoardCard }
+  }
+}
+
+fragment BoardCard on Task {
+  id key title phase stage rank priority dueDate link completedAtUtc shootId version description
+  clientId client { businessName }
+  assigneeId assignee { displayName }
+}
+
+query TaskById($id: UUID!) {
+  task(id: $id) { ...BoardCard createdAtUtc shoot { id title date } }
+}
+
+mutation CreateTask($input: CreateTaskInput!) { createTask(input: $input) { id key } }
+mutation UpdateTask($id: UUID!, $input: UpdateTaskInput!, $version: Long) { updateTask(id: $id, input: $input, expectedVersion: $version) { ...BoardCard } }
+mutation MoveTask($input: MoveTaskInput!) { moveTask(input: $input) { id stage rank version completedAtUtc } }
+mutation DeleteTask($id: UUID!) { deleteTask(id: $id) }

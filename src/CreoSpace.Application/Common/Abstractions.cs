@@ -1,10 +1,9 @@
 namespace CreoSpace.Application.Common;
 
-/// <summary>Real-time fan-out (implemented with SignalR in the API). Groups: o:{org}, p:{project}, m:{member}.</summary>
+/// <summary>Real-time fan-out (implemented with SignalR in the API). Groups: o:{org}, m:{member}.</summary>
 public interface IRealtimePublisher
 {
     Task ToOrganisationAsync(Guid organisationId, string eventName, object payload);
-    Task ToProjectAsync(Guid projectId, string eventName, object payload);
     Task ToMemberAsync(Guid memberId, string eventName, object payload);
 }
 
@@ -21,15 +20,10 @@ public interface IEmailSender
 
 public static class RealtimeEvents
 {
-    public const string TaskCreated = "taskCreated";
-    public const string TaskUpdated = "taskUpdated";
-    public const string TaskMoved = "taskMoved";
-    public const string CommentAdded = "commentAdded";
+    /// <summary>Something on a board changed; open boards and calendars reload. Payload: <see cref="WorkChangedEvent"/>.</summary>
+    public const string WorkChanged = "workChanged";
     public const string Notification = "notification";
-    public const string ShootChanged = "shootChanged";
-    public const string EditingChanged = "editingChanged";
-    public const string DeliverableChanged = "deliverableChanged";
 }
 
-/// <summary>Payload pushed on board changes. Clients patch one card instead of reloading the board.</summary>
-public sealed record TaskChangedEvent(Guid TaskId, string Key, Guid ProjectId, Guid StageId, double Rank, long Version, Guid? AssigneeId, string ChangedBy);
+/// <summary>Kind: "task", "shoot" or "reminder". Screens refresh rather than patch, so the payload stays small.</summary>
+public sealed record WorkChangedEvent(string Kind, Guid Id, Guid? ChangedByMemberId);

@@ -1,0 +1,246 @@
+@page "/clients/{Id:guid}"
+@inject ICreoSpaceClient Client
+@inject AppState State
+@inject ISnackbar Snackbar
+@inject IDialogService Dialogs
+@inject NavigationManager Nav
+@inject FileUploader Files
+
+<PageHeader Title="@(_c?.BusinessName ?? "Client")" Crumb="Clients" />
+
+@if (_error is not null)
+{
+    <div class="cs-error">@_error <button class="cs-btn ghost sm" @onclick="LoadAsync">Retry</button></div>
+}
+else if (_c is null)
+{
+    <div class="cs-bento"><div class="span-12 cs-skeleton" style="height:180px"></div><div class="span-7 cs-skeleton" style="height:300px"></div></div>
+}
+else
+{
+    <div class="cs-bento">
+        <section class="cs-card span-12">
+            <div style="display:flex;gap:16px;align-items:center;flex-wrap:wrap">
+                <span class="cs-client-logo lg">@if (_c.LogoUrl is { } logo) { <img src="@Files.Absolute(logo)" alt="@_c.BusinessName logo" /> } else { @Format.Initials(_c.BusinessName) }</span>
+                <div style="flex:1;min-width:200px">
+                    <h2 style="margin:0;font-weight:500;font-size:1.25rem">@_c.BusinessName</h2>
+                    <div class="cs-card-sub">@_c.Code@(_c.Industry is { } i ? $" · {i}" : "")@(_c.Status == ClientStatus.Archived ? " · Archived" : "")</div>
+                </div>
+                <a class="cs-btn ghost sm" href="/clients"><MudIcon Icon="@Icons.Material.Outlined.ArrowBack" Size="Size.Small" />All clients</a>
+                @if (State.Can("ManageClients"))
+                {
+                    <button class="cs-btn dark sm" @onclick="EditAsync"><MudIcon Icon="@Icons.Material.Outlined.Edit" Size="Size.Small" />Edit</button>
+                    <MudMenu Icon="@Icons.Material.Outlined.MoreHoriz" Size="Size.Small" Dense="true" AnchorOrigin="Origin.BottomRight" TransformOrigin="Origin.TopRight" AriaLabel="More">
+                        <MudMenuItem OnClick="ArchiveAsync">@(_c.Status == ClientStatus.Archived ? "Restore client" : "Archive client")</MudMenuItem>
+                        <MudMenuItem Icon="@Icons.Material.Outlined.Delete" IconColor="Color.Error" OnClick="DeleteAsync">Delete client</MudMenuItem>
+                    </MudMenu>
+                }
+            </div>
+            <div class="cs-meta-grid" style="margin-top:16px;display:grid;grid-template-columns:repeat(auto-fit,minmax(200px,1fr));gap:12px">
+                <div><div class="cs-card-sub">Primary POC</div><div>@(_c.PrimaryContactName ?? "—")</div></div>
+                <div><div class="cs-card-sub">Phone</div><div>@if (_c.Phone is { } p) { <a href="tel:@p">@p</a> } else { <span>—</span> }</div></div>
+                <div><div class="cs-card-sub">Email</div><div>@if (_c.Email is { } e) { <a href="mailto:@e">@e</a> } else { <span>—</span> }</div></div>
+                <div><div class="cs-card-sub">Address</div><div>@(_c.Address ?? "—")</div></div>
+            </div>
+            @if (Clients.Socials(_c).Any() || _c.OtherLink is not null || _c.BrandGuidelinesUrl is not null)
+            {
+                <div class="cs-socials" style="margin-top:14px">
+                    @foreach (var (label, url) in Clients.Socials(_c)) { <a href="@url" target="_blank" rel="noopener">@label</a> }
+                    @if (_c.OtherLink is { } o) { <a href="@o" target="_blank" rel="noopener">Other link</a> }
+                    @if (_c.BrandGuidelinesUrl is { } b) { <a href="@b" target="_blank" rel="noopener">Brand guidelines</a> }
+                </div>
+            }
+            @if (_c.InternalNotes is { } notes)
+            {
+                <div class="cs-inline-note" style="margin-top:14px;white-space:pre-wrap">@notes</div>
+            }
+        </section>
+
+        <section class="cs-card span-7">
+            <div class="cs-card-head">
+                <h3>Brand assets</h3>
+                @if (State.Can("ManageClients"))
+                {
+                    <div style="display:flex;gap:6px;align-items:center">
+                        <select @bind="_category" aria-label="Asset type" style="height:32px;border-radius:999px;border:1px solid var(--cs-border);padding:0 10px;font:inherit;font-size:.75rem">
+                            @foreach (var cat in Categories) { <option>@cat</option> }
+                        </select>
+                        <label class="cs-btn dark sm" style="cursor:pointer">
+                            <MudIcon Icon="@Icons.Material.Outlined.Upload" Size="Size.Small" />@(_uploading ? "Uploading…" : "Upload")
+                            <InputFile OnChange="UploadAsync" style="display:none" disabled="@_uploading" />
+                        </label>
+                        <button class="cs-btn ghost sm" @onclick="() => _addingLink = !_addingLink">Add link</button>
+                    </div>
+                }
+            </div>
+            @if (_addingLink)
+            {
+                <div style="display:flex;gap:8px;margin-bottom:12px;flex-wrap:wrap">
+                    <input class="cs-input" placeholder="Name, e.g. Product photos" @bind="_linkName" style="flex:1 1 160px" />
+                    <input class="cs-input" placeholder="https://…" @bind="_linkUrl" style="flex:2 1 220px" />
+                    <button class="cs-btn dark sm" disabled="@(string.IsNullOrWhiteSpace(_linkName) || string.IsNullOrWhiteSpace(_linkUrl))" @onclick="AddLinkAsync">Save</button>
+                </div>
+            }
+            @if (_files.Count == 0) { <div class="cs-empty">No assets yet. Upload the logo first, then brand files, fonts and photos.</div> }
+            <div class="cs-list">
+                @foreach (var f in _files)
+                {
+                    var isLogo = f.Id == _c.LogoFileId;
+                    <div class="cs-list-item">
+                        <span class="cs-li-badge @(isLogo ? "lime" : "")"><MudIcon Icon="@(f.Storage == StorageKind.ExternalLink ? Icons.Material.Outlined.Link : IsImage(f) ? Icons.Material.Outlined.Image : Icons.Material.Outlined.Description)" Size="Size.Small" /></span>
+                        <div class="cs-li-body">
+                            <div class="cs-li-title"><a href="javascript:void(0)" @onclick="() => OpenFileAsync(f.Id)">@f.FileName</a></div>
+                            <div class="cs-li-sub">@(f.Category ?? "Asset")@(f.Storage == StorageKind.Local ? $" · {FileUploader.Size(f.SizeBytes)}" : " · link") · @f.CreatedAtUtc.ToLocalTime().ToString("d MMM yyyy")@(isLogo ? " · Logo" : "")</div>
+                        </div>
+                        @if (State.Can("ManageClients"))
+                        {
+                            <MudMenu Icon="@Icons.Material.Outlined.MoreHoriz" Size="Size.Small" Dense="true" AnchorOrigin="Origin.BottomRight" TransformOrigin="Origin.TopRight" AriaLabel="File actions">
+                                @if (IsImage(f) && !isLogo) { <MudMenuItem OnClick="() => SetLogoAsync(f.Id)">Use as logo</MudMenuItem> }
+                                @if (isLogo) { <MudMenuItem OnClick="() => SetLogoAsync(null)">Remove as logo</MudMenuItem> }
+                                <MudMenuItem Icon="@Icons.Material.Outlined.Delete" IconColor="Color.Error" OnClick="() => DeleteFileAsync(f.Id)">Delete</MudMenuItem>
+                            </MudMenu>
+                        }
+                    </div>
+                }
+            </div>
+        </section>
+
+        <section class="cs-card span-5">
+            <div class="cs-card-head">
+                <h3>Work</h3>
+                @if (State.Can("ManageTasks")) { <button class="cs-btn ghost sm" @onclick="NewTaskAsync"><MudIcon Icon="@Icons.Material.Filled.Add" Size="Size.Small" />Task</button> }
+            </div>
+            <div class="cs-card-sub" style="margin-bottom:4px">Shoots</div>
+            @if (_shoots.Count == 0) { <div class="cs-empty" style="padding:10px 0">No shoots yet.</div> }
+            <div class="cs-list">
+                @foreach (var s in _shoots.Take(6))
+                {
+                    <a class="cs-list-item" href="/production?shoot=@s.Id">
+                        <span class="cs-li-badge cat-prod" style="background:var(--cat-soft);color:var(--cat);font-weight:600">@s.Date.Day</span>
+                        <div class="cs-li-body"><div class="cs-li-title">@s.Title</div><div class="cs-li-sub">@s.Date.ToString("d MMM yyyy") · @Work.Time(s.StartTime)@(s.Cinematographer is { } m ? $" · {m.DisplayName}" : "")</div></div>
+                        @if (s.HasData) { <span class="cs-chip lime">Data in</span> } else if (s.Status == ShootStatus.Cancelled) { <span class="cs-chip danger">Cancelled</span> }
+                    </a>
+                }
+            </div>
+            <div class="cs-card-sub" style="margin:14px 0 4px">Tasks</div>
+            @if (_tasks.Count == 0) { <div class="cs-empty" style="padding:10px 0">No tasks yet.</div> }
+            <div class="cs-list">
+                @foreach (var t in _tasks.Where(t => t.CompletedAtUtc is null).Concat(_tasks.Where(t => t.CompletedAtUtc is not null)).Take(10))
+                {
+                    <a class="cs-list-item" href="/tasks?task=@t.Id">
+                        <span class="cs-swatch @Work.CssClass(t.Phase)"></span>
+                        <div class="cs-li-body"><div class="cs-li-title" style="@(t.CompletedAtUtc is not null ? "text-decoration:line-through;opacity:.6" : "")">@t.Title</div>
+                            <div class="cs-li-sub">@t.Key · @Work.Label(t.Stage)@(t.Assignee is { } a ? $" · {a.DisplayName}" : "")@(t.DueDate is { } d ? $" · due {Work.Due(d, Work.Today)}" : "")</div></div>
+                    </a>
+                }
+            </div>
+        </section>
+    </div>
+}
+
+@code {
+    private static readonly string[] Categories = ["Logo", "Brand guidelines", "Fonts", "Photos", "Videos", "Documents", "Other"];
+
+    [Parameter] public Guid Id { get; set; }
+
+    private IClientDetail_Client? _c;
+    private IReadOnlyList<IClientDetail_ClientFiles> _files = [];
+    private IReadOnlyList<IClientDetail_Tasks_Nodes> _tasks = [];
+    private IReadOnlyList<IClientDetail_Shoots_Nodes> _shoots = [];
+    private string? _error, _linkName, _linkUrl;
+    private string _category = "Logo";
+    private bool _uploading, _addingLink;
+
+    private static bool IsImage(IClientDetail_ClientFiles f) => f.ContentType?.StartsWith("image/") == true;
+
+    protected override Task OnParametersSetAsync() => LoadAsync();
+
+    private async Task LoadAsync()
+    {
+        _error = null;
+        var r = await Client.ClientDetail.ExecuteAsync(Id);
+        if (r.IsErrorResult()) { _error = r.Errors[0].Message; return; }
+        if (r.Data!.Client is null) { _error = "This client doesn't exist (or you can't see it)."; return; }
+        _c = r.Data.Client;
+        _files = r.Data.ClientFiles;
+        _tasks = r.Data.Tasks?.Nodes ?? [];
+        _shoots = r.Data.Shoots?.Nodes ?? [];
+        if (_files.Count > 0 && _category == "Logo" && _c.LogoFileId is not null) _category = "Brand guidelines";
+        StateHasChanged();
+    }
+
+    private async Task EditAsync()
+    {
+        var d = await Dialogs.ShowAsync<ClientDialog>("Edit client", new DialogParameters<ClientDialog> { { x => x.ClientId, Id } }, new DialogOptions { MaxWidth = MaxWidth.Medium, FullWidth = true });
+        if (await d.Result is { Canceled: false }) await LoadAsync();
+    }
+
+    private async Task UploadAsync(InputFileChangeEventArgs e)
+    {
+        _uploading = true;
+        var category = _category;
+        var (result, error) = await Files.UploadAsync(e.File, Id, category);
+        _uploading = false;
+        if (error is not null) { Snackbar.Add(error, Severity.Error); return; }
+        Snackbar.Add($"{result!.FileName} uploaded", Severity.Success);
+        // The first image uploaded as "Logo" becomes the logo.
+        if (category == "Logo" && e.File.ContentType.StartsWith("image/") && _c?.LogoFileId is null) await Client.SetClientLogo.ExecuteAsync(Id, result.Id);
+        await LoadAsync();
+    }
+
+    private async Task AddLinkAsync()
+    {
+        var r = await Client.AddClientLink.ExecuteAsync(Id, _linkName!.Trim(), _linkUrl!.Trim(), _category);
+        if (r.IsErrorResult()) { Snackbar.Add(r.Errors[0].Message, Severity.Error); return; }
+        _linkName = _linkUrl = null; _addingLink = false;
+        await LoadAsync();
+    }
+
+    private async Task OpenFileAsync(Guid fileId)
+    {
+        var r = await Client.FileDownloadUrl.ExecuteAsync(fileId);
+        if (r.IsErrorResult()) { Snackbar.Add(r.Errors[0].Message, Severity.Error); return; }
+        Nav.NavigateTo(Files.Absolute(r.Data!.FileDownloadUrl), forceLoad: true);
+    }
+
+    private async Task SetLogoAsync(Guid? fileId)
+    {
+        var r = await Client.SetClientLogo.ExecuteAsync(Id, fileId);
+        if (r.IsErrorResult()) { Snackbar.Add(r.Errors[0].Message, Severity.Error); return; }
+        await LoadAsync();
+    }
+
+    private async Task DeleteFileAsync(Guid fileId)
+    {
+        var ok = await Dialogs.ShowMessageBoxAsync("Delete file?", "It will be removed from this client's assets.", yesText: "Delete", cancelText: "Keep");
+        if (ok != true) return;
+        var r = await Client.DeleteFile.ExecuteAsync(fileId);
+        if (r.IsErrorResult()) { Snackbar.Add(r.Errors[0].Message, Severity.Error); return; }
+        await LoadAsync();
+    }
+
+    private async Task ArchiveAsync()
+    {
+        var archive = _c!.Status != ClientStatus.Archived;
+        var r = await Client.ArchiveClient.ExecuteAsync(Id, archive);
+        if (r.IsErrorResult()) { Snackbar.Add(r.Errors[0].Message, Severity.Error); return; }
+        Snackbar.Add(archive ? "Client archived" : "Client restored", Severity.Success);
+        await LoadAsync();
+    }
+
+    private async Task DeleteAsync()
+    {
+        var ok = await Dialogs.ShowMessageBoxAsync("Delete client?", $"{_c!.BusinessName} will be deleted. Their tasks and shoots stay, without a client. Archive instead if you may work with them again.", yesText: "Delete", cancelText: "Keep");
+        if (ok != true) return;
+        var r = await Client.DeleteClient.ExecuteAsync(Id);
+        if (r.IsErrorResult()) { Snackbar.Add(r.Errors[0].Message, Severity.Error); return; }
+        Snackbar.Add("Client deleted", Severity.Success);
+        Nav.NavigateTo("/clients");
+    }
+
+    private async Task NewTaskAsync()
+    {
+        var d = await Dialogs.ShowAsync<TaskDialog>("New task", new DialogParameters<TaskDialog> { { x => x.ClientId, Id } });
+        if (await d.Result is { Canceled: false }) await LoadAsync();
+    }
+}

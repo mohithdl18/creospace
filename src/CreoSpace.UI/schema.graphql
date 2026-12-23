@@ -3,222 +3,21 @@ schema {
   mutation: Mutation
 }
 
-type ActivityItem {
-  atUtc: DateTime!
-  actor: String!
-  text: String!
-  deepLink: String
-}
-
-type Approval {
-  deliverableVersionId: UUID!
-  reviewerId: UUID!
-  decision: ApprovalDecision!
-  source: ApprovalSource!
-  note: String
-  decidedAtUtc: DateTime!
-  organisationId: UUID!
-  createdAtUtc: DateTime!
-  createdByUserId: UUID
-  updatedAtUtc: DateTime
-  updatedByUserId: UUID
-  isDeleted: Boolean!
-  deletedAtUtc: DateTime
-  version: Long!
-  id: UUID!
-}
-
-type AuditActor {
-  userId: UUID!
-  displayName: String!
-}
-
-type AuditLog {
-  organisationId: UUID!
-  userId: UUID
-  entityType: String!
-  entityId: UUID!
-  action: String!
-  changesJson: String
-  reason: String
-  ipAddress: String
-  atUtc: DateTime!
-  id: UUID!
-}
-
-"A connection to a list of items."
-type AuditLogsConnection {
-  "Information to aid in pagination."
-  pageInfo: PageInfo!
-  "A list of edges."
-  edges: [AuditLogsEdge!]
-  "A flattened list of the nodes."
-  nodes: [AuditLog!]
-  "Identifies the total count of items in the connection."
-  totalCount: Int! @cost(weight: "10")
-}
-
-"An edge in a connection."
-type AuditLogsEdge {
-  "A cursor for use in pagination."
-  cursor: String!
-  "The item at the end of the edge."
-  node: AuditLog!
-}
-
-type AutomationActionInfo {
-  action: AutomationAction!
-  label: String!
-  params: [AutomationField!]!
-}
-
-type AutomationExecutionLog {
-  ruleId: UUID!
-  idempotencyKey: String!
-  status: AutomationRunStatus!
-  attempt: Int!
-  depth: Int!
-  error: String
-  resultJson: String
-  ranAtUtc: DateTime!
-  organisationId: UUID!
-  createdAtUtc: DateTime!
-  createdByUserId: UUID
-  updatedAtUtc: DateTime
-  updatedByUserId: UUID
-  isDeleted: Boolean!
-  deletedAtUtc: DateTime
-  version: Long!
-  id: UUID!
-}
-
-type AutomationField {
-  key: String!
-  label: String!
-  kind: String!
-  help: String
-  options: [String!]
-}
-
-"A connection to a list of items."
-type AutomationLogsConnection {
-  "Information to aid in pagination."
-  pageInfo: PageInfo!
-  "A list of edges."
-  edges: [AutomationLogsEdge!]
-  "A flattened list of the nodes."
-  nodes: [AutomationExecutionLog!]
-  "Identifies the total count of items in the connection."
-  totalCount: Int! @cost(weight: "10")
-}
-
-"An edge in a connection."
-type AutomationLogsEdge {
-  "A cursor for use in pagination."
-  cursor: String!
-  "The item at the end of the edge."
-  node: AutomationExecutionLog!
-}
-
-type AutomationRule {
-  name: String!
-  isEnabled: Boolean!
-  trigger: AutomationTrigger!
-  conditionsJson: String!
-  action: AutomationAction!
-  actionParamsJson: String!
-  cron: String
-  maxRetries: Int!
-  organisationId: UUID!
-  createdAtUtc: DateTime!
-  createdByUserId: UUID
-  updatedAtUtc: DateTime
-  updatedByUserId: UUID
-  isDeleted: Boolean!
-  deletedAtUtc: DateTime
-  version: Long!
-  id: UUID!
-}
-
-type AutomationTriggerInfo {
-  trigger: AutomationTrigger!
-  label: String!
-  description: String!
-  conditions: [AutomationField!]!
-  actions: [AutomationActionInfo!]!
-}
-
-type AvailabilityCheck {
-  conflicts: [Conflict!]!
-  isBlocking: Boolean!
-}
-
-type BurnPoint {
-  date: LocalDate!
-  remainingPoints: Int!
-  completedPoints: Int!
-  idealRemaining: Float!
-}
-
-type CalendarEvent {
-  title: String!
-  type: CalendarEventType!
-  startUtc: DateTime!
-  endUtc: DateTime!
-  allDay: Boolean!
-  location: String
-  instructions: String
-  clientId: UUID
-  projectId: UUID
-  taskId: UUID
-  recurrence: String
-  reminderMinutesBefore: Int
-  participantIds: [UUID!]!
-  organisationId: UUID!
-  createdAtUtc: DateTime!
-  createdByUserId: UUID
-  updatedAtUtc: DateTime
-  updatedByUserId: UUID
-  isDeleted: Boolean!
-  deletedAtUtc: DateTime
-  version: Long!
-  id: UUID!
-}
-
 type CalendarItem {
-  id: String!
   kind: CalendarItemKind!
-  title: String!
-  startUtc: DateTime!
-  endUtc: DateTime!
-  allDay: Boolean!
-  status: String
-  clientId: UUID
-  projectId: UUID
-  memberIds: [UUID!]!
-  deepLink: String!
-  isOverdue: Boolean!
-}
-
-type ChecklistEntry {
-  text: String!
-  isDone: Boolean!
-}
-
-type ChecklistItem {
-  taskId: UUID!
-  text: String!
-  isDone: Boolean!
-  order: Int!
-  organisationId: UUID!
-  createdAtUtc: DateTime!
-  createdByUserId: UUID
-  updatedAtUtc: DateTime
-  updatedByUserId: UUID
-  isDeleted: Boolean!
-  deletedAtUtc: DateTime
-  version: Long!
   id: UUID!
+  title: String!
+  date: LocalDate!
+  time: LocalTime
+  endTime: LocalTime
+  category: CalendarCategory!
+  clientName: String
+  personId: UUID
+  personName: String
+  status: String
+  isDone: Boolean!
+  location: String
+  deepLink: String!
 }
 
 type Client {
@@ -226,39 +25,30 @@ type Client {
   phone: String
   email: String
   address: String
+  logoFileId: UUID
+  id: UUID!
+  logoUrl: String @cost(weight: "10")
   code: String!
   businessName: String!
-  logoUrl: String
   industry: String
   category: String
   primaryContactName: String
   brandGuidelinesUrl: String
   status: ClientStatus!
+  website: String
+  instagram: String
+  facebook: String
+  youTube: String
+  linkedIn: String
+  otherLink: String
   accountManagerId: UUID
   accountManager: Member
-  team: [ClientTeamMember!]!
   organisationId: UUID!
   createdAtUtc: DateTime!
   createdByUserId: UUID
   updatedAtUtc: DateTime
   updatedByUserId: UUID
   version: Long!
-  id: UUID!
-}
-
-type ClientTeamMember {
-  clientId: UUID!
-  memberId: UUID!
-  member: Member
-  organisationId: UUID!
-  createdAtUtc: DateTime!
-  createdByUserId: UUID
-  updatedAtUtc: DateTime
-  updatedByUserId: UUID
-  isDeleted: Boolean!
-  deletedAtUtc: DateTime
-  version: Long!
-  id: UUID!
 }
 
 "A connection to a list of items."
@@ -281,234 +71,25 @@ type ClientsEdge {
   node: Client!
 }
 
-type Conflict {
-  kind: ConflictKind!
-  resourceId: UUID!
-  resourceName: String!
-  message: String!
-  otherItemId: UUID
-}
-
 type DashboardData {
-  role: String!
-  metrics: [Metric!]!
-  focusTasks: [DashboardTask!]!
-  shoots: [DashboardShoot!]!
-  workload: [MemberWorkload!]!
-  monthly: [MonthlyPoint!]!
-  activity: [ActivityItem!]!
-  projectHealth: [ProjectProgress!]!
-}
-
-type DashboardShoot {
-  id: UUID!
-  code: String!
-  title: String!
-  startUtc: DateTime!
-  endUtc: DateTime!
-  location: String
-  clientName: String
-  status: ShootStatus!
-  crew: [String!]!
-}
-
-type DashboardTask {
-  id: UUID!
-  key: String!
-  title: String!
-  projectName: String
-  clientName: String
-  dueDate: LocalDate
-  stage: String!
-  priority: Priority!
-  isBlocked: Boolean!
-  isOverdue: Boolean!
-}
-
-type Deliverable {
-  taskId: UUID!
-  task: Task
-  title: String!
-  status: DeliverableStatus!
-  reviewDueUtc: DateTime
-  currentVersionNumber: Int!
-  approvedVersionId: UUID
-  versions: [DeliverableVersion!]!
-  organisationId: UUID!
-  createdAtUtc: DateTime!
-  createdByUserId: UUID
-  updatedAtUtc: DateTime
-  updatedByUserId: UUID
-  isDeleted: Boolean!
-  deletedAtUtc: DateTime
-  version: Long!
-  id: UUID!
-}
-
-type DeliverableVersion {
-  deliverableId: UUID!
-  number: Int!
-  submittedById: UUID!
-  submittedBy: Member
-  submittedAtUtc: DateTime!
-  notes: String
-  assetUrl: String
-  fileAssetId: UUID
-  organisationId: UUID!
-  createdAtUtc: DateTime!
-  createdByUserId: UUID
-  updatedAtUtc: DateTime
-  updatedByUserId: UUID
-  isDeleted: Boolean!
-  deletedAtUtc: DateTime
-  version: Long!
-  id: UUID!
-}
-
-"A connection to a list of items."
-type DeliverablesConnection {
-  "Information to aid in pagination."
-  pageInfo: PageInfo!
-  "A list of edges."
-  edges: [DeliverablesEdge!]
-  "A flattened list of the nodes."
-  nodes: [Deliverable!]
-  "Identifies the total count of items in the connection."
-  totalCount: Int! @cost(weight: "10")
-}
-
-"An edge in a connection."
-type DeliverablesEdge {
-  "A cursor for use in pagination."
-  cursor: String!
-  "The item at the end of the edge."
-  node: Deliverable!
+  today: LocalDate!
+  shootsToday: Int!
+  shootsThisWeek: Int!
+  tasksDueToday: Int!
+  overdueTasks: Int!
+  inEditing: Int!
+  inReview: Int!
+  awaitingData: Int!
+  activeClients: Int!
+  stages: [StageCount!]!
+  upcomingShoots: [ShootSummary!]!
+  dueSoon: [TaskSummary!]!
+  remindersToday: [ReminderSummary!]!
 }
 
 type Department {
   name: String!
   description: String
-  organisationId: UUID!
-  createdAtUtc: DateTime!
-  createdByUserId: UUID
-  updatedAtUtc: DateTime
-  updatedByUserId: UUID
-  isDeleted: Boolean!
-  deletedAtUtc: DateTime
-  version: Long!
-  id: UUID!
-}
-
-type EditingAssignment {
-  code: String!
-  taskId: UUID!
-  task: Task
-  shootId: UUID
-  shoot: Shoot
-  editorId: UUID
-  editor: Member
-  deliverableTitle: String!
-  editingType: String
-  outputFormat: String
-  aspectRatio: String
-  expectedDurationSeconds: Int
-  rawFootageUrl: String
-  referenceUrl: String
-  instructions: String
-  startUtc: DateTime
-  deadlineUtc: DateTime
-  estimatedHours: Decimal
-  status: EditingStatus!
-  finalOutputUrl: String
-  sourceKey: String
-  organisationId: UUID!
-  createdAtUtc: DateTime!
-  createdByUserId: UUID
-  updatedAtUtc: DateTime
-  updatedByUserId: UUID
-  isDeleted: Boolean!
-  deletedAtUtc: DateTime
-  version: Long!
-  id: UUID!
-}
-
-"A connection to a list of items."
-type EditingAssignmentsConnection {
-  "Information to aid in pagination."
-  pageInfo: PageInfo!
-  "A list of edges."
-  edges: [EditingAssignmentsEdge!]
-  "A flattened list of the nodes."
-  nodes: [EditingAssignment!]
-  "Identifies the total count of items in the connection."
-  totalCount: Int! @cost(weight: "10")
-}
-
-"An edge in a connection."
-type EditingAssignmentsEdge {
-  "A cursor for use in pagination."
-  cursor: String!
-  "The item at the end of the edge."
-  node: EditingAssignment!
-}
-
-type EmployeeLeave {
-  memberId: UUID!
-  member: Member
-  startUtc: DateTime!
-  endUtc: DateTime!
-  type: LeaveType!
-  note: String
-  organisationId: UUID!
-  createdAtUtc: DateTime!
-  createdByUserId: UUID
-  updatedAtUtc: DateTime
-  updatedByUserId: UUID
-  isDeleted: Boolean!
-  deletedAtUtc: DateTime
-  version: Long!
-  id: UUID!
-}
-
-type Epic {
-  projectId: UUID!
-  name: String!
-  description: String
-  colour: String!
-  organisationId: UUID!
-  createdAtUtc: DateTime!
-  createdByUserId: UUID
-  updatedAtUtc: DateTime
-  updatedByUserId: UUID
-  isDeleted: Boolean!
-  deletedAtUtc: DateTime
-  version: Long!
-  id: UUID!
-}
-
-type Equipment {
-  name: String!
-  category: String
-  serialNumber: String
-  isActive: Boolean!
-  organisationId: UUID!
-  createdAtUtc: DateTime!
-  createdByUserId: UUID
-  updatedAtUtc: DateTime
-  updatedByUserId: UUID
-  isDeleted: Boolean!
-  deletedAtUtc: DateTime
-  version: Long!
-  id: UUID!
-}
-
-type EquipmentBooking {
-  equipmentId: UUID!
-  equipment: Equipment
-  shootId: UUID
-  startUtc: DateTime!
-  endUtc: DateTime!
-  purpose: String
   organisationId: UUID!
   createdAtUtc: DateTime!
   createdByUserId: UUID
@@ -528,10 +109,6 @@ type FileAsset {
   location: String!
   category: String
   clientId: UUID
-  projectId: UUID
-  taskId: UUID
-  versionNumber: Int!
-  previousVersionId: UUID
   sha256: String
   organisationId: UUID!
   createdAtUtc: DateTime!
@@ -542,33 +119,6 @@ type FileAsset {
   deletedAtUtc: DateTime
   version: Long!
   id: UUID!
-}
-
-"A connection to a list of items."
-type FilesConnection {
-  "Information to aid in pagination."
-  pageInfo: PageInfo!
-  "A list of edges."
-  edges: [FilesEdge!]
-  "A flattened list of the nodes."
-  nodes: [FileAsset!]
-  "Identifies the total count of items in the connection."
-  totalCount: Int! @cost(weight: "10")
-}
-
-"An edge in a connection."
-type FilesEdge {
-  "A cursor for use in pagination."
-  cursor: String!
-  "The item at the end of the edge."
-  node: FileAsset!
-}
-
-type FlowPoint {
-  date: LocalDate!
-  stage: String!
-  category: StageCategory!
-  count: Int!
 }
 
 type InvitationView {
@@ -586,19 +136,6 @@ type InviteResult {
   link: String!
   expiresAtUtc: DateTime!
   emailed: Boolean!
-}
-
-type KeyFigure {
-  key: String!
-  label: String!
-  value: Float!
-  unit: String!
-  definition: String!
-}
-
-type LabelValue {
-  label: String!
-  value: Float!
 }
 
 type MeResult {
@@ -623,10 +160,6 @@ type Member {
   specialisation: String
   avatarUrl: String
   isActive: Boolean!
-  workingDays: [DayOfWeek!]!
-  workdayStart: LocalTime!
-  workdayEnd: LocalTime!
-  dailyCapacityHours: Decimal!
   organisationId: UUID!
   createdAtUtc: DateTime!
   createdByUserId: UUID
@@ -634,19 +167,6 @@ type Member {
   updatedByUserId: UUID
   version: Long!
   id: UUID!
-}
-
-type MemberWorkload {
-  memberId: UUID!
-  displayName: String!
-  department: String
-  capacityHours: Decimal!
-  committedHours: Decimal!
-  leaveHours: Decimal!
-  activeTasks: Int!
-  overdueTasks: Int!
-  utilisationPercent: Float!
-  state: String!
 }
 
 "A connection to a list of items."
@@ -669,124 +189,36 @@ type MembersEdge {
   node: Member!
 }
 
-type Metric {
-  key: String!
-  label: String!
-  value: Float!
-  drillDown: String
-}
-
-type Milestone {
-  projectId: UUID!
-  name: String!
-  dueDate: LocalDate
-  isCompleted: Boolean!
-  organisationId: UUID!
-  createdAtUtc: DateTime!
-  createdByUserId: UUID
-  updatedAtUtc: DateTime
-  updatedByUserId: UUID
-  isDeleted: Boolean!
-  deletedAtUtc: DateTime
-  version: Long!
-  id: UUID!
-}
-
-type MonthlyPoint {
-  month: String!
-  shootsCompleted: Int!
-  tasksCompleted: Int!
-  deliverablesApproved: Int!
-}
-
 type Mutation @authorize {
   createClient(input: ClientInput!): Client! @cost(weight: "10")
   updateClient(id: UUID! input: ClientInput! expectedVersion: Long): Client! @cost(weight: "10")
-  archiveClient(id: UUID!): Client! @cost(weight: "10")
-  createProject(input: ProjectInput!): Project! @cost(weight: "10")
-  updateProject(id: UUID! input: ProjectInput! expectedVersion: Long): Project! @cost(weight: "10")
-  deleteProject(id: UUID!): Boolean! @cost(weight: "10")
+  archiveClient(id: UUID! archived: Boolean!): Client! @cost(weight: "10")
+  setClientLogo(clientId: UUID! fileId: UUID): Client! @cost(weight: "10")
+  deleteClient(id: UUID!): Boolean! @cost(weight: "10")
+  addClientLink(clientId: UUID! name: String! url: String! category: String): FileAsset! @cost(weight: "10")
+  deleteFile(id: UUID!): Boolean! @cost(weight: "10")
   createTask(input: CreateTaskInput!): Task! @cost(weight: "10")
   updateTask(id: UUID! input: UpdateTaskInput! expectedVersion: Long): Task! @cost(weight: "10")
   moveTask(input: MoveTaskInput!): Task! @cost(weight: "10")
-  assignTask(taskId: UUID! memberId: UUID): Task! @cost(weight: "10")
-  addTaskComment(taskId: UUID! body: String! parentCommentId: UUID mentionedMemberIds: [UUID!]): TaskComment! @cost(weight: "10")
-  logTime(taskId: UUID! date: LocalDate! hours: Decimal! note: String): TimeLog! @cost(weight: "10")
-  setChecklistItem(taskId: UUID! itemId: UUID text: String isDone: Boolean): ChecklistItem! @cost(weight: "10")
-  requestDeadlineExtension(taskId: UUID! requestedDate: LocalDate! reason: String!): Boolean! @cost(weight: "10")
-  deleteTask(taskId: UUID!): Boolean! @cost(weight: "10")
-  watchTask(taskId: UUID! watch: Boolean!): Boolean! @cost(weight: "10")
-  createSprint(input: SprintInput!): Sprint! @cost(weight: "10")
-  updateSprint(id: UUID! input: SprintInput!): Sprint! @cost(weight: "10")
-  startSprint(id: UUID!): Sprint! @cost(weight: "10")
-  completeSprint(id: UUID! moveIncompleteToSprintId: UUID): Sprint! @cost(weight: "10")
-  deleteSprint(id: UUID!): Boolean! @cost(weight: "10")
-  moveTasksToSprint(taskIds: [UUID!]! sprintId: UUID): Int! @cost(weight: "10")
-  reorderBacklog(taskId: UUID! beforeTaskId: UUID afterTaskId: UUID): Task! @cost(weight: "10")
-  createWorkflow(name: String! department: String template: String!): Workflow! @cost(weight: "10")
-  updateWorkflow(id: UUID! name: String! department: String isDefault: Boolean restrictTransitions: Boolean): Workflow! @cost(weight: "10")
-  addWorkflowStage(workflowId: UUID! input: StageInput!): WorkflowStage! @cost(weight: "10")
-  updateWorkflowStage(stageId: UUID! input: StageInput!): WorkflowStage! @cost(weight: "10")
-  reorderWorkflowStages(workflowId: UUID! stageIds: [UUID!]!): [WorkflowStage!]! @cost(weight: "10")
-  deleteWorkflowStage(stageId: UUID! moveTasksToStageId: UUID): Boolean! @cost(weight: "10")
-  saveTaskType(id: UUID name: String! icon: String): TaskType! @cost(weight: "10")
-  deleteTaskType(id: UUID!): Boolean! @cost(weight: "10")
-  saveEpic(id: UUID projectId: UUID! name: String! description: String colour: String): Epic! @cost(weight: "10")
+  deleteTask(id: UUID!): Boolean! @cost(weight: "10")
   createShoot(input: ShootInput!): Shoot! @cost(weight: "10")
   updateShoot(id: UUID! input: ShootInput! expectedVersion: Long): Shoot! @cost(weight: "10")
-  setShootStatus(id: UUID! status: ShootStatus! reason: String): Shoot! @cost(weight: "10")
-  updateEditingAssignment(id: UUID! input: EditingUpdateInput! expectedVersion: Long): EditingAssignment! @cost(weight: "10")
-  createEquipment(name: String! category: String serialNumber: String): Equipment! @cost(weight: "10")
-  submitDeliverableVersion(input: SubmitVersionInput!): DeliverableVersion! @cost(weight: "10")
-  decideDeliverable(input: ReviewDecisionInput!): Approval! @cost(weight: "10")
-  addReviewComment(versionId: UUID! body: String! timestampSeconds: Decimal parentCommentId: UUID mentionedMemberIds: [UUID!]): ReviewComment! @cost(weight: "10")
-  resolveReviewComment(commentId: UUID! resolved: Boolean!): ReviewComment! @cost(weight: "10")
-  addFileLink(name: String! url: String! category: String clientId: UUID projectId: UUID taskId: UUID previousVersionId: UUID): FileAsset! @cost(weight: "10")
-  deleteFile(id: UUID!): Boolean! @cost(weight: "10")
-  setNotificationPreference(category: NotificationCategory! inApp: Boolean! push: Boolean!): PreferenceView! @cost(weight: "10")
+  setShootStatus(id: UUID! status: ShootStatus!): Shoot! @cost(weight: "10")
+  recordShootData(id: UUID! input: ShootDataInput!): Shoot! @cost(weight: "10")
+  deleteShoot(id: UUID!): Boolean! @cost(weight: "10")
+  createReminder(input: ReminderInput!): Reminder! @cost(weight: "10")
+  updateReminder(id: UUID! input: ReminderInput!): Reminder! @cost(weight: "10")
+  setReminderDone(id: UUID! done: Boolean!): Reminder! @cost(weight: "10")
+  deleteReminder(id: UUID!): Boolean! @cost(weight: "10")
   updateMemberProfile(memberId: UUID! input: MemberProfileInput!): Member! @cost(weight: "10")
   setMemberTier(memberId: UUID! tier: AccountTier!): Member! @cost(weight: "10")
   setMemberActive(memberId: UUID! active: Boolean!): Member! @cost(weight: "10")
-  addLeave(memberId: UUID! startUtc: DateTime! endUtc: DateTime! type: LeaveType! note: String): EmployeeLeave! @cost(weight: "10")
-  deleteLeave(id: UUID!): Boolean! @cost(weight: "10")
   inviteMember(input: InviteRequestInput!): InviteResult! @cost(weight: "10")
   renewInviteLink(invitationId: UUID! sendEmail: Boolean!): InviteResult! @cost(weight: "10")
   revokeInvitation(id: UUID!): Boolean! @cost(weight: "10")
-  saveCalendarEvent(id: UUID input: CalendarEventInput!): CalendarEvent! @cost(weight: "10")
-  deleteCalendarEvent(id: UUID!): Boolean! @cost(weight: "10")
-  saveEquipment(id: UUID name: String! category: String serialNumber: String isActive: Boolean!): Equipment! @cost(weight: "10")
+  updateWorkspace(name: String! timeZoneId: String!): OrganisationProfile! @cost(weight: "10")
   markNotificationsRead(ids: [UUID!]): Boolean! @cost(weight: "10")
   registerDevice(platform: DevicePlatform! pushToken: String!): Boolean! @cost(weight: "10")
-  setAutomationRuleEnabled(id: UUID! enabled: Boolean!): AutomationRule! @cost(weight: "10")
-  retryAutomationRun(logId: UUID!): Boolean! @cost(weight: "10")
-  updateOrganisationSettings(input: OrganisationSettingsInput!): OrganisationSettings! @cost(weight: "10")
-  saveAutomationRule(id: UUID input: AutomationRuleInput!): AutomationRule! @cost(weight: "10")
-  deleteAutomationRule(id: UUID!): Boolean! @cost(weight: "10")
-  saveView(id: UUID input: SavedViewInput!): SavedView! @cost(weight: "10")
-  deleteView(id: UUID!): Boolean! @cost(weight: "10")
-  updateOrganisationProfile(name: String! timeZoneId: String!): OrganisationProfile! @cost(weight: "10")
-  saveDepartment(id: UUID name: String!): Department! @cost(weight: "10")
-  deleteDepartment(id: UUID!): Boolean! @cost(weight: "10")
-}
-
-"A connection to a list of items."
-type MyTasksConnection {
-  "Information to aid in pagination."
-  pageInfo: PageInfo!
-  "A list of edges."
-  edges: [MyTasksEdge!]
-  "A flattened list of the nodes."
-  nodes: [Task!]
-  "Identifies the total count of items in the connection."
-  totalCount: Int! @cost(weight: "10")
-}
-
-"An edge in a connection."
-type MyTasksEdge {
-  "A cursor for use in pagination."
-  cursor: String!
-  "The item at the end of the edge."
-  node: Task!
 }
 
 type Notification {
@@ -839,6 +271,7 @@ type Organisation {
   updatedAtUtc: DateTime
   updatedByUserId: UUID
   settings: OrganisationSettings!
+  taskSequence: Int!
   id: UUID!
 }
 
@@ -849,11 +282,7 @@ type OrganisationProfile {
 }
 
 type OrganisationSettings {
-  shootBufferMinutes: Int!
-  blockOnScheduleConflict: Boolean!
-  defaultDailyCapacityHours: Decimal!
-  overloadThresholdPercent: Int!
-  blockOnEditorOverload: Boolean!
+  dailyReminderHour: Int!
 }
 
 "Information about pagination in a connection."
@@ -868,186 +297,39 @@ type PageInfo {
   endCursor: String
 }
 
-type PreferenceView {
-  category: NotificationCategory!
-  inApp: Boolean!
-  push: Boolean!
-}
-
-type Project {
-  key: String!
-  name: String!
-  description: String
-  clientId: UUID
-  client: Client
-  projectManagerId: UUID
-  projectManager: Member
-  workflowId: UUID!
-  workflow: Workflow
-  startDate: LocalDate
-  deadline: LocalDate
-  priority: Priority!
-  status: ProjectStatus!
-  visibility: ProjectVisibility!
-  usesSprints: Boolean!
-  taskSequence: Int!
-  members: [ProjectMember!]!
-  milestones: [Milestone!]!
-  organisationId: UUID!
-  createdAtUtc: DateTime!
-  createdByUserId: UUID
-  updatedAtUtc: DateTime
-  updatedByUserId: UUID
-  isDeleted: Boolean!
-  deletedAtUtc: DateTime
-  version: Long!
-  id: UUID!
-}
-
-type ProjectMember {
-  projectId: UUID!
-  memberId: UUID!
-  member: Member
-  role: ProjectRole!
-  organisationId: UUID!
-  createdAtUtc: DateTime!
-  createdByUserId: UUID
-  updatedAtUtc: DateTime
-  updatedByUserId: UUID
-  isDeleted: Boolean!
-  deletedAtUtc: DateTime
-  version: Long!
-  id: UUID!
-}
-
-type ProjectProgress {
-  projectId: UUID!
-  totalTasks: Int!
-  doneTasks: Int!
-  overdueTasks: Int!
-  blockedTasks: Int!
-  percentComplete: Float!
-  health: String!
-}
-
-"A connection to a list of items."
-type ProjectsConnection {
-  "Information to aid in pagination."
-  pageInfo: PageInfo!
-  "A list of edges."
-  edges: [ProjectsEdge!]
-  "A flattened list of the nodes."
-  nodes: [Project!]
-  "Identifies the total count of items in the connection."
-  totalCount: Int! @cost(weight: "10")
-}
-
-"An edge in a connection."
-type ProjectsEdge {
-  "A cursor for use in pagination."
-  cursor: String!
-  "The item at the end of the edge."
-  node: Project!
-}
-
 type Query @authorize {
   me: MeResult! @cost(weight: "10")
   dashboard: DashboardData! @cost(weight: "10")
   search(term: String! limitPerKind: Int! = 5): [SearchHit!]! @cost(weight: "10")
+  calendar(from: LocalDate! to: LocalDate! mineOnly: Boolean! = false): [CalendarItem!]! @cost(weight: "10")
   clients(search: String "Returns the first _n_ elements from the list." first: Int "Returns the elements in the list that come after the specified cursor." after: String "Returns the last _n_ elements from the list." last: Int "Returns the elements in the list that come before the specified cursor." before: String where: ClientFilterInput @cost(weight: "10") order: [ClientSortInput!] @cost(weight: "10")): ClientsConnection @listSize(assumedSize: 500, slicingArguments: [ "first", "last" ], slicingArgumentDefaultValue: 30, sizedFields: [ "edges", "nodes" ], requireOneSlicingArgument: false) @cost(weight: "10")
   client(id: UUID!): Client @cost(weight: "10")
-  projects("Returns the first _n_ elements from the list." first: Int "Returns the elements in the list that come after the specified cursor." after: String "Returns the last _n_ elements from the list." last: Int "Returns the elements in the list that come before the specified cursor." before: String where: ProjectFilterInput @cost(weight: "10") order: [ProjectSortInput!] @cost(weight: "10")): ProjectsConnection @listSize(assumedSize: 500, slicingArguments: [ "first", "last" ], slicingArgumentDefaultValue: 30, sizedFields: [ "edges", "nodes" ], requireOneSlicingArgument: false) @cost(weight: "10")
-  project(key: String!): Project @cost(weight: "10")
-  projectProgress(projectIds: [UUID!]!): [ProjectProgress!]! @cost(weight: "10")
-  epics(projectId: UUID! where: EpicFilterInput @cost(weight: "10")): [Epic!]! @cost(weight: "10")
-  sprints(projectId: UUID! order: [SprintSortInput!] @cost(weight: "10")): [Sprint!]! @cost(weight: "10")
-  sprintReport(sprintId: UUID!): SprintReport! @cost(weight: "10")
-  velocity(projectId: UUID!): [VelocityPoint!]! @cost(weight: "10")
-  timeLogs(taskId: UUID! order: [TimeLogSortInput!] @cost(weight: "10")): [TimeLog!]! @cost(weight: "10")
-  taskFiles(taskId: UUID!): [FileAsset!]! @cost(weight: "10")
-  files("Returns the first _n_ elements from the list." first: Int "Returns the elements in the list that come after the specified cursor." after: String "Returns the last _n_ elements from the list." last: Int "Returns the elements in the list that come before the specified cursor." before: String where: FileAssetFilterInput @cost(weight: "10") order: [FileAssetSortInput!] @cost(weight: "10")): FilesConnection @listSize(assumedSize: 200, slicingArguments: [ "first", "last" ], slicingArgumentDefaultValue: 30, sizedFields: [ "edges", "nodes" ], requireOneSlicingArgument: false) @cost(weight: "10")
+  clientFiles(clientId: UUID!): [FileAsset!]! @cost(weight: "10")
   fileDownloadUrl(id: UUID!): String! @cost(weight: "10")
-  notificationPreferences: [PreferenceView!]! @cost(weight: "10")
-  onlineMembers: [UUID!]! @cost(weight: "10")
-  workflows: [Workflow!]! @cost(weight: "10")
-  taskTypes: [TaskType!]! @cost(weight: "10")
-  tasks("Returns the first _n_ elements from the list." first: Int "Returns the elements in the list that come after the specified cursor." after: String "Returns the last _n_ elements from the list." last: Int "Returns the elements in the list that come before the specified cursor." before: String where: WorkTaskFilterInput @cost(weight: "10") order: [WorkTaskSortInput!] @cost(weight: "10")): TasksConnection @listSize(assumedSize: 500, slicingArguments: [ "first", "last" ], slicingArgumentDefaultValue: 100, sizedFields: [ "edges", "nodes" ], requireOneSlicingArgument: false) @cost(weight: "10")
-  myTasks("Returns the first _n_ elements from the list." first: Int "Returns the elements in the list that come after the specified cursor." after: String "Returns the last _n_ elements from the list." last: Int "Returns the elements in the list that come before the specified cursor." before: String where: WorkTaskFilterInput @cost(weight: "10") order: [WorkTaskSortInput!] @cost(weight: "10")): MyTasksConnection @listSize(assumedSize: 500, slicingArguments: [ "first", "last" ], slicingArgumentDefaultValue: 30, sizedFields: [ "edges", "nodes" ], requireOneSlicingArgument: false) @cost(weight: "10")
-  task(key: String!): Task @cost(weight: "10")
-  taskComments(taskId: UUID! order: [TaskCommentSortInput!] @cost(weight: "10")): [TaskComment!]! @cost(weight: "10")
-  taskHistory(taskId: UUID!): [TaskHistory!]! @cost(weight: "10")
-  shoots("Returns the first _n_ elements from the list." first: Int "Returns the elements in the list that come after the specified cursor." after: String "Returns the last _n_ elements from the list." last: Int "Returns the elements in the list that come before the specified cursor." before: String where: ShootFilterInput @cost(weight: "10") order: [ShootSortInput!] @cost(weight: "10")): ShootsConnection @listSize(assumedSize: 500, slicingArguments: [ "first", "last" ], slicingArgumentDefaultValue: 30, sizedFields: [ "edges", "nodes" ], requireOneSlicingArgument: false) @cost(weight: "10")
+  tasks(doneWithinDays: Int! = 30 "Returns the first _n_ elements from the list." first: Int "Returns the elements in the list that come after the specified cursor." after: String "Returns the last _n_ elements from the list." last: Int "Returns the elements in the list that come before the specified cursor." before: String where: WorkTaskFilterInput @cost(weight: "10") order: [WorkTaskSortInput!] @cost(weight: "10")): TasksConnection @listSize(assumedSize: 1000, slicingArguments: [ "first", "last" ], slicingArgumentDefaultValue: 300, sizedFields: [ "edges", "nodes" ], requireOneSlicingArgument: false) @cost(weight: "10")
+  task(id: UUID!): Task @cost(weight: "10")
+  shoots("Returns the first _n_ elements from the list." first: Int "Returns the elements in the list that come after the specified cursor." after: String "Returns the last _n_ elements from the list." last: Int "Returns the elements in the list that come before the specified cursor." before: String where: ShootFilterInput @cost(weight: "10") order: [ShootSortInput!] @cost(weight: "10")): ShootsConnection @listSize(assumedSize: 500, slicingArguments: [ "first", "last" ], slicingArgumentDefaultValue: 100, sizedFields: [ "edges", "nodes" ], requireOneSlicingArgument: false) @cost(weight: "10")
   shoot(id: UUID!): Shoot @cost(weight: "10")
-  checkShootAvailability(startUtc: DateTime! endUtc: DateTime! reportingTimeUtc: DateTime memberIds: [UUID!]! equipmentIds: [UUID!] ignoreShootId: UUID): AvailabilityCheck! @cost(weight: "10")
-  editingAssignments("Returns the first _n_ elements from the list." first: Int "Returns the elements in the list that come after the specified cursor." after: String "Returns the last _n_ elements from the list." last: Int "Returns the elements in the list that come before the specified cursor." before: String where: EditingAssignmentFilterInput @cost(weight: "10") order: [EditingAssignmentSortInput!] @cost(weight: "10")): EditingAssignmentsConnection @listSize(assumedSize: 500, slicingArguments: [ "first", "last" ], slicingArgumentDefaultValue: 30, sizedFields: [ "edges", "nodes" ], requireOneSlicingArgument: false) @cost(weight: "10")
-  workload(from: LocalDate! to: LocalDate! departmentId: UUID memberIds: [UUID!]): [MemberWorkload!]! @cost(weight: "10")
-  calendar(fromUtc: DateTime! toUtc: DateTime! memberIds: [UUID!] clientId: UUID departmentId: UUID kinds: [CalendarItemKind!]): [CalendarItem!]! @cost(weight: "10")
-  equipment(where: EquipmentFilterInput @cost(weight: "10")): [Equipment!]! @cost(weight: "10")
-  deliverables("Returns the first _n_ elements from the list." first: Int "Returns the elements in the list that come after the specified cursor." after: String "Returns the last _n_ elements from the list." last: Int "Returns the elements in the list that come before the specified cursor." before: String where: DeliverableFilterInput @cost(weight: "10") order: [DeliverableSortInput!] @cost(weight: "10")): DeliverablesConnection @listSize(assumedSize: 500, slicingArguments: [ "first", "last" ], slicingArgumentDefaultValue: 30, sizedFields: [ "edges", "nodes" ], requireOneSlicingArgument: false) @cost(weight: "10")
-  reviewComments(versionId: UUID! order: [ReviewCommentSortInput!] @cost(weight: "10")): [ReviewComment!]! @cost(weight: "10")
-  members("Returns the first _n_ elements from the list." first: Int "Returns the elements in the list that come after the specified cursor." after: String "Returns the last _n_ elements from the list." last: Int "Returns the elements in the list that come before the specified cursor." before: String where: MemberFilterInput @cost(weight: "10") order: [MemberSortInput!] @cost(weight: "10")): MembersConnection @listSize(assumedSize: 200, slicingArguments: [ "first", "last" ], slicingArgumentDefaultValue: 30, sizedFields: [ "edges", "nodes" ], requireOneSlicingArgument: false) @cost(weight: "10")
+  reminders(from: LocalDate! to: LocalDate! where: ReminderFilterInput @cost(weight: "10") order: [ReminderSortInput!] @cost(weight: "10")): [Reminder!]! @cost(weight: "10")
+  members("Returns the first _n_ elements from the list." first: Int "Returns the elements in the list that come after the specified cursor." after: String "Returns the last _n_ elements from the list." last: Int "Returns the elements in the list that come before the specified cursor." before: String where: MemberFilterInput @cost(weight: "10") order: [MemberSortInput!] @cost(weight: "10")): MembersConnection @listSize(assumedSize: 300, slicingArguments: [ "first", "last" ], slicingArgumentDefaultValue: 200, sizedFields: [ "edges", "nodes" ], requireOneSlicingArgument: false) @cost(weight: "10")
   departments: [Department!]! @cost(weight: "10")
-  leave(fromUtc: DateTime! toUtc: DateTime! where: EmployeeLeaveFilterInput @cost(weight: "10")): [EmployeeLeave!]! @cost(weight: "10")
   pendingInvitations: [InvitationView!]! @cost(weight: "10")
-  allEquipment(where: EquipmentFilterInput @cost(weight: "10")): [Equipment!]! @cost(weight: "10")
-  calendarEvent(id: UUID!): CalendarEvent @cost(weight: "10")
   notifications("Returns the first _n_ elements from the list." first: Int "Returns the elements in the list that come after the specified cursor." after: String "Returns the last _n_ elements from the list." last: Int "Returns the elements in the list that come before the specified cursor." before: String where: NotificationFilterInput @cost(weight: "10")): NotificationsConnection @listSize(assumedSize: 500, slicingArguments: [ "first", "last" ], slicingArgumentDefaultValue: 30, sizedFields: [ "edges", "nodes" ], requireOneSlicingArgument: false) @cost(weight: "10")
   unreadNotificationCount: Int! @cost(weight: "10")
-  automationRules: [AutomationRule!]! @cost(weight: "10")
-  automationLogs("Returns the first _n_ elements from the list." first: Int "Returns the elements in the list that come after the specified cursor." after: String "Returns the last _n_ elements from the list." last: Int "Returns the elements in the list that come before the specified cursor." before: String where: AutomationExecutionLogFilterInput @cost(weight: "10")): AutomationLogsConnection @listSize(assumedSize: 500, slicingArguments: [ "first", "last" ], slicingArgumentDefaultValue: 30, sizedFields: [ "edges", "nodes" ], requireOneSlicingArgument: false) @cost(weight: "10")
-  auditLogs("Returns the first _n_ elements from the list." first: Int "Returns the elements in the list that come after the specified cursor." after: String "Returns the last _n_ elements from the list." last: Int "Returns the elements in the list that come before the specified cursor." before: String where: AuditLogFilterInput @cost(weight: "10")): AuditLogsConnection @listSize(assumedSize: 500, slicingArguments: [ "first", "last" ], slicingArgumentDefaultValue: 30, sizedFields: [ "edges", "nodes" ], requireOneSlicingArgument: false) @cost(weight: "10")
-  organisationSettings: OrganisationSettings! @cost(weight: "10")
-  report(name: String! filter: ReportFilterInput!): Report! @cost(weight: "10")
-  reportExportUrl(name: String! filter: ReportFilterInput!): String!
-  automationCatalog: [AutomationTriggerInfo!]!
-  savedViews(page: String!): [SavedView!]! @cost(weight: "10")
   organisationProfile: OrganisationProfile! @cost(weight: "10")
   timeZones: [String!]!
-  auditActors: [AuditActor!]! @cost(weight: "10")
 }
 
-type Report {
-  name: String!
-  figures: [KeyFigure!]!
-  breakdown: [LabelValue!]!
-  breakdownTitle: String!
-  tables: [ReportTable!]!
-  dataNotes: [String!]!
-  flow: [FlowPoint!]!
-}
-
-type ReportTable {
+type Reminder {
   title: String!
-  columns: [String!]!
-  rows: [[String!]!]!
-}
-
-type ReviewComment {
-  deliverableVersionId: UUID!
-  authorId: UUID!
-  author: Member
-  parentCommentId: UUID
-  body: String!
-  timestampSeconds: Decimal
-  isResolved: Boolean!
-  mentionedMemberIds: [UUID!]!
-  organisationId: UUID!
-  createdAtUtc: DateTime!
-  createdByUserId: UUID
-  updatedAtUtc: DateTime
-  updatedByUserId: UUID
-  isDeleted: Boolean!
-  deletedAtUtc: DateTime
-  version: Long!
-  id: UUID!
-}
-
-type SavedView {
+  notes: String
+  date: LocalDate!
+  time: LocalTime
   memberId: UUID!
-  page: String!
-  name: String!
-  stateJson: String!
-  isShared: Boolean!
+  member: Member
+  clientId: UUID
+  client: Client
+  isDone: Boolean!
   organisationId: UUID!
   createdAtUtc: DateTime!
   createdByUserId: UUID
@@ -1057,6 +339,13 @@ type SavedView {
   deletedAtUtc: DateTime
   version: Long!
   id: UUID!
+}
+
+type ReminderSummary {
+  id: UUID!
+  title: String!
+  time: LocalTime
+  isDone: Boolean!
 }
 
 type SearchHit {
@@ -1068,36 +357,27 @@ type SearchHit {
 }
 
 type Shoot {
-  internalComments: String
-  code: String!
+  hasData: Boolean! @cost(weight: "10")
+  dataReceivedAtUtc: DateTime
   title: String!
   clientId: UUID
   client: Client
-  projectId: UUID
-  project: Project
-  taskId: UUID
-  task: Task
-  type: ShootType!
-  status: ShootStatus!
-  startUtc: DateTime!
-  endUtc: DateTime!
-  reportingTimeUtc: DateTime
+  date: LocalDate!
+  startTime: LocalTime!
+  endTime: LocalTime
   location: String
-  locationMapUrl: String
-  brief: String
-  talentDetails: String
-  shotList: String
-  storyboardUrl: String
-  specialInstructions: String
-  transportDetails: String
-  referenceImageUrls: [String!]!
-  productionChecklist: [ChecklistEntry!]!
-  crew: [ShootCrewAssignment!]!
-  equipment: [EquipmentBooking!]!
-  completedAtUtc: DateTime
-  overrideReason: String
-  blockStartUtc: DateTime!
-  isActiveForScheduling: Boolean!
+  cinematographerId: UUID
+  cinematographer: Member
+  moodboardUrl: String
+  notes: String
+  status: ShootStatus!
+  dataReceivedById: UUID
+  dataReceivedBy: Member
+  dataLink: String
+  dataSizeGb: Decimal
+  cardCount: Int
+  backupDone: Boolean!
+  dataNotes: String
   organisationId: UUID!
   createdAtUtc: DateTime!
   createdByUserId: UUID
@@ -1107,21 +387,16 @@ type Shoot {
   id: UUID!
 }
 
-type ShootCrewAssignment {
-  shootId: UUID!
-  shoot: Shoot
-  memberId: UUID!
-  member: Member
-  role: CrewRole!
-  organisationId: UUID!
-  createdAtUtc: DateTime!
-  createdByUserId: UUID
-  updatedAtUtc: DateTime
-  updatedByUserId: UUID
-  isDeleted: Boolean!
-  deletedAtUtc: DateTime
-  version: Long!
+type ShootSummary {
   id: UUID!
+  title: String!
+  date: LocalDate!
+  startTime: LocalTime!
+  location: String
+  clientName: String
+  cinematographerName: String
+  hasData: Boolean!
+  status: ShootStatus!
 }
 
 "A connection to a list of items."
@@ -1144,81 +419,30 @@ type ShootsEdge {
   node: Shoot!
 }
 
-type Sprint {
-  projectId: UUID!
-  name: String!
-  goal: String
-  startDate: LocalDate!
-  endDate: LocalDate!
-  state: SprintState!
-  capacityPoints: Int
-  completedAtUtc: DateTime
-  organisationId: UUID!
-  createdAtUtc: DateTime!
-  createdByUserId: UUID
-  updatedAtUtc: DateTime
-  updatedByUserId: UUID
-  isDeleted: Boolean!
-  deletedAtUtc: DateTime
-  version: Long!
-  id: UUID!
-}
-
-type SprintReport {
-  sprintId: UUID!
-  name: String!
-  state: SprintState!
-  startDate: LocalDate!
-  endDate: LocalDate!
-  totalPoints: Int!
-  completedPoints: Int!
-  totalTasks: Int!
-  doneTasks: Int!
-  unestimatedTasks: Int!
-  burndown: [BurnPoint!]!
+type StageCount {
+  phase: TaskPhase!
+  stage: TaskStage!
+  label: String!
+  count: Int!
 }
 
 type Task {
-  number: Int!
   key: String!
   title: String!
   description: String
-  projectId: UUID!
-  project: Project
   clientId: UUID
   client: Client
-  taskTypeId: UUID!
-  taskType: TaskType
-  parentTaskId: UUID
-  parentTask: Task
-  epicId: UUID
-  epic: Epic
-  sprintId: UUID
-  sprint: Sprint
-  departmentId: UUID
-  stageId: UUID!
-  stage: WorkflowStage
+  phase: TaskPhase!
+  stage: TaskStage!
   rank: Float!
-  backlogRank: Float!
   assigneeId: UUID
   assignee: Member
-  reporterId: UUID
-  priority: Priority!
-  startDate: LocalDate
   dueDate: LocalDate
-  estimatedHours: Decimal
-  loggedHours: Decimal!
-  storyPoints: Int
-  isBlocked: Boolean!
-  blockedReason: String
-  blockedAtUtc: DateTime
-  approvalStatus: ApprovalStatus!
-  revisionCount: Int!
+  priority: Priority!
+  shootId: UUID
+  shoot: Shoot
+  link: String
   completedAtUtc: DateTime
-  labels: [String!]!
-  recurrence: String
-  collaborators: [TaskCollaborator!]!
-  checklist: [ChecklistItem!]!
   organisationId: UUID!
   createdAtUtc: DateTime!
   createdByUserId: UUID
@@ -1228,72 +452,15 @@ type Task {
   id: UUID!
 }
 
-type TaskCollaborator {
-  taskId: UUID!
-  memberId: UUID!
-  member: Member
-  role: CollaboratorRole!
-  organisationId: UUID!
-  createdAtUtc: DateTime!
-  createdByUserId: UUID
-  updatedAtUtc: DateTime
-  updatedByUserId: UUID
-  isDeleted: Boolean!
-  deletedAtUtc: DateTime
-  version: Long!
+type TaskSummary {
   id: UUID!
-}
-
-type TaskComment {
-  taskId: UUID!
-  authorId: UUID!
-  author: Member
-  parentCommentId: UUID
-  body: String!
-  mentionedMemberIds: [UUID!]!
-  editedAtUtc: DateTime
-  organisationId: UUID!
-  createdAtUtc: DateTime!
-  createdByUserId: UUID
-  updatedAtUtc: DateTime
-  updatedByUserId: UUID
-  isDeleted: Boolean!
-  deletedAtUtc: DateTime
-  version: Long!
-  id: UUID!
-}
-
-type TaskHistory {
-  taskId: UUID!
-  actorMemberId: UUID
-  field: String!
-  oldValue: String
-  newValue: String
-  atUtc: DateTime!
-  organisationId: UUID!
-  createdAtUtc: DateTime!
-  createdByUserId: UUID
-  updatedAtUtc: DateTime
-  updatedByUserId: UUID
-  isDeleted: Boolean!
-  deletedAtUtc: DateTime
-  version: Long!
-  id: UUID!
-}
-
-type TaskType {
-  name: String!
-  icon: String!
-  isSystem: Boolean!
-  organisationId: UUID!
-  createdAtUtc: DateTime!
-  createdByUserId: UUID
-  updatedAtUtc: DateTime
-  updatedByUserId: UUID
-  isDeleted: Boolean!
-  deletedAtUtc: DateTime
-  version: Long!
-  id: UUID!
+  key: String!
+  title: String!
+  phase: TaskPhase!
+  stageLabel: String!
+  dueDate: LocalDate
+  clientName: String
+  assigneeName: String
 }
 
 "A connection to a list of items."
@@ -1316,84 +483,6 @@ type TasksEdge {
   node: Task!
 }
 
-type TimeLog {
-  taskId: UUID!
-  memberId: UUID!
-  date: LocalDate!
-  hours: Decimal!
-  note: String
-  organisationId: UUID!
-  createdAtUtc: DateTime!
-  createdByUserId: UUID
-  updatedAtUtc: DateTime
-  updatedByUserId: UUID
-  isDeleted: Boolean!
-  deletedAtUtc: DateTime
-  version: Long!
-  id: UUID!
-}
-
-type VelocityPoint {
-  sprintId: UUID!
-  name: String!
-  committedPoints: Int!
-  completedPoints: Int!
-}
-
-type Workflow {
-  name: String!
-  department: String
-  isDefault: Boolean!
-  restrictTransitions: Boolean!
-  stages: [WorkflowStage!]!
-  transitions: [WorkflowTransition!]!
-  organisationId: UUID!
-  createdAtUtc: DateTime!
-  createdByUserId: UUID
-  updatedAtUtc: DateTime
-  updatedByUserId: UUID
-  isDeleted: Boolean!
-  deletedAtUtc: DateTime
-  version: Long!
-  id: UUID!
-}
-
-type WorkflowStage {
-  workflowId: UUID!
-  name: String!
-  order: Int!
-  category: StageCategory!
-  wipLimit: Int
-  colour: String
-  executionTeamCanEnter: Boolean!
-  isApprovalStage: Boolean!
-  organisationId: UUID!
-  createdAtUtc: DateTime!
-  createdByUserId: UUID
-  updatedAtUtc: DateTime
-  updatedByUserId: UUID
-  isDeleted: Boolean!
-  deletedAtUtc: DateTime
-  version: Long!
-  id: UUID!
-}
-
-type WorkflowTransition {
-  workflowId: UUID!
-  fromStageId: UUID!
-  toStageId: UUID!
-  minimumTier: AccountTier!
-  organisationId: UUID!
-  createdAtUtc: DateTime!
-  createdByUserId: UUID
-  updatedAtUtc: DateTime
-  updatedByUserId: UUID
-  isDeleted: Boolean!
-  deletedAtUtc: DateTime
-  version: Long!
-  id: UUID!
-}
-
 type WorkspaceSummary {
   organisationId: UUID!
   name: String!
@@ -1407,109 +496,9 @@ input AccountTierOperationFilterInput {
   nin: [AccountTier!] @cost(weight: "10")
 }
 
-input ApprovalStatusOperationFilterInput {
-  eq: ApprovalStatus @cost(weight: "10")
-  neq: ApprovalStatus @cost(weight: "10")
-  in: [ApprovalStatus!] @cost(weight: "10")
-  nin: [ApprovalStatus!] @cost(weight: "10")
-}
-
-input AuditLogFilterInput {
-  and: [AuditLogFilterInput!]
-  or: [AuditLogFilterInput!]
-  organisationId: UuidOperationFilterInput
-  userId: UuidOperationFilterInput
-  entityType: StringOperationFilterInput
-  entityId: UuidOperationFilterInput
-  action: StringOperationFilterInput
-  changesJson: StringOperationFilterInput
-  reason: StringOperationFilterInput
-  ipAddress: StringOperationFilterInput
-  atUtc: DateTimeOperationFilterInput
-  id: UuidOperationFilterInput
-}
-
-input AutomationExecutionLogFilterInput {
-  and: [AutomationExecutionLogFilterInput!]
-  or: [AutomationExecutionLogFilterInput!]
-  ruleId: UuidOperationFilterInput
-  idempotencyKey: StringOperationFilterInput
-  status: AutomationRunStatusOperationFilterInput
-  attempt: IntOperationFilterInput
-  depth: IntOperationFilterInput
-  error: StringOperationFilterInput
-  resultJson: StringOperationFilterInput
-  ranAtUtc: DateTimeOperationFilterInput
-  organisationId: UuidOperationFilterInput
-  createdAtUtc: DateTimeOperationFilterInput
-  createdByUserId: UuidOperationFilterInput
-  updatedAtUtc: DateTimeOperationFilterInput
-  updatedByUserId: UuidOperationFilterInput
-  isDeleted: BooleanOperationFilterInput
-  deletedAtUtc: DateTimeOperationFilterInput
-  version: LongOperationFilterInput
-  id: UuidOperationFilterInput
-}
-
-input AutomationRuleInput {
-  name: String!
-  trigger: AutomationTrigger!
-  action: AutomationAction!
-  conditionsJson: String!
-  actionParamsJson: String!
-  isEnabled: Boolean!
-  maxRetries: Int!
-}
-
-input AutomationRunStatusOperationFilterInput {
-  eq: AutomationRunStatus @cost(weight: "10")
-  neq: AutomationRunStatus @cost(weight: "10")
-  in: [AutomationRunStatus!] @cost(weight: "10")
-  nin: [AutomationRunStatus!] @cost(weight: "10")
-}
-
 input BooleanOperationFilterInput {
   eq: Boolean @cost(weight: "10")
   neq: Boolean @cost(weight: "10")
-}
-
-input CalendarEventInput {
-  title: String!
-  type: CalendarEventType!
-  startUtc: DateTime!
-  endUtc: DateTime!
-  allDay: Boolean!
-  location: String
-  instructions: String
-  clientId: UUID
-  projectId: UUID
-  reminderMinutesBefore: Int
-  participantIds: [UUID!]!
-}
-
-input ChecklistEntryFilterInput {
-  and: [ChecklistEntryFilterInput!]
-  or: [ChecklistEntryFilterInput!]
-  text: StringOperationFilterInput
-  isDone: BooleanOperationFilterInput
-}
-
-input ChecklistItemFilterInput {
-  and: [ChecklistItemFilterInput!]
-  or: [ChecklistItemFilterInput!]
-  taskId: UuidOperationFilterInput
-  text: StringOperationFilterInput
-  isDone: BooleanOperationFilterInput
-  order: IntOperationFilterInput
-  organisationId: UuidOperationFilterInput
-  createdAtUtc: DateTimeOperationFilterInput
-  createdByUserId: UuidOperationFilterInput
-  updatedAtUtc: DateTimeOperationFilterInput
-  updatedByUserId: UuidOperationFilterInput
-  isDeleted: BooleanOperationFilterInput
-  deletedAtUtc: DateTimeOperationFilterInput
-  version: LongOperationFilterInput
-  id: UuidOperationFilterInput
 }
 
 input ClientFilterInput {
@@ -1517,7 +506,6 @@ input ClientFilterInput {
   or: [ClientFilterInput!]
   code: StringOperationFilterInput
   businessName: StringOperationFilterInput
-  logoUrl: StringOperationFilterInput
   industry: StringOperationFilterInput
   category: StringOperationFilterInput
   primaryContactName: StringOperationFilterInput
@@ -1527,9 +515,15 @@ input ClientFilterInput {
   brandGuidelinesUrl: StringOperationFilterInput
   internalNotes: StringOperationFilterInput
   status: ClientStatusOperationFilterInput
+  website: StringOperationFilterInput
+  instagram: StringOperationFilterInput
+  facebook: StringOperationFilterInput
+  youTube: StringOperationFilterInput
+  linkedIn: StringOperationFilterInput
+  otherLink: StringOperationFilterInput
+  logoFileId: UuidOperationFilterInput
   accountManagerId: UuidOperationFilterInput
   accountManager: MemberFilterInput
-  team: ListFilterInputTypeOfClientTeamMemberFilterInput
   organisationId: UuidOperationFilterInput
   createdAtUtc: DateTimeOperationFilterInput
   createdByUserId: UuidOperationFilterInput
@@ -1543,24 +537,26 @@ input ClientFilterInput {
 
 input ClientInput {
   businessName: String!
-  industry: String
-  category: String
   primaryContactName: String
   phone: String
   email: String
+  industry: String
   address: String
+  website: String
+  instagram: String
+  facebook: String
+  youTube: String
+  linkedIn: String
+  otherLink: String
   brandGuidelinesUrl: String
   internalNotes: String
-  logoUrl: String
   accountManagerId: UUID
   status: ClientStatus
-  teamMemberIds: [UUID!]
 }
 
 input ClientSortInput {
   code: SortEnumType @cost(weight: "10")
   businessName: SortEnumType @cost(weight: "10")
-  logoUrl: SortEnumType @cost(weight: "10")
   industry: SortEnumType @cost(weight: "10")
   category: SortEnumType @cost(weight: "10")
   primaryContactName: SortEnumType @cost(weight: "10")
@@ -1570,6 +566,13 @@ input ClientSortInput {
   brandGuidelinesUrl: SortEnumType @cost(weight: "10")
   internalNotes: SortEnumType @cost(weight: "10")
   status: SortEnumType @cost(weight: "10")
+  website: SortEnumType @cost(weight: "10")
+  instagram: SortEnumType @cost(weight: "10")
+  facebook: SortEnumType @cost(weight: "10")
+  youTube: SortEnumType @cost(weight: "10")
+  linkedIn: SortEnumType @cost(weight: "10")
+  otherLink: SortEnumType @cost(weight: "10")
+  logoFileId: SortEnumType @cost(weight: "10")
   accountManagerId: SortEnumType @cost(weight: "10")
   accountManager: MemberSortInput @cost(weight: "10")
   organisationId: SortEnumType @cost(weight: "10")
@@ -1590,59 +593,17 @@ input ClientStatusOperationFilterInput {
   nin: [ClientStatus!] @cost(weight: "10")
 }
 
-input ClientTeamMemberFilterInput {
-  and: [ClientTeamMemberFilterInput!]
-  or: [ClientTeamMemberFilterInput!]
-  clientId: UuidOperationFilterInput
-  memberId: UuidOperationFilterInput
-  member: MemberFilterInput
-  organisationId: UuidOperationFilterInput
-  createdAtUtc: DateTimeOperationFilterInput
-  createdByUserId: UuidOperationFilterInput
-  updatedAtUtc: DateTimeOperationFilterInput
-  updatedByUserId: UuidOperationFilterInput
-  isDeleted: BooleanOperationFilterInput
-  deletedAtUtc: DateTimeOperationFilterInput
-  version: LongOperationFilterInput
-  id: UuidOperationFilterInput
-}
-
-input CollaboratorRoleOperationFilterInput {
-  eq: CollaboratorRole @cost(weight: "10")
-  neq: CollaboratorRole @cost(weight: "10")
-  in: [CollaboratorRole!] @cost(weight: "10")
-  nin: [CollaboratorRole!] @cost(weight: "10")
-}
-
 input CreateTaskInput {
-  projectId: UUID!
   title: String!
+  phase: TaskPhase!
   description: String
-  taskTypeId: UUID
-  stageId: UUID
+  clientId: UUID
+  stage: TaskStage
   assigneeId: UUID
-  parentTaskId: UUID
-  epicId: UUID
-  sprintId: UUID
-  priority: Priority
-  startDate: LocalDate
   dueDate: LocalDate
-  estimatedHours: Decimal
-  storyPoints: Int
-  labels: [String!]
-  checklist: [String!]
-}
-
-input CrewInput {
-  memberId: UUID!
-  role: CrewRole!
-}
-
-input CrewRoleOperationFilterInput {
-  eq: CrewRole @cost(weight: "10")
-  neq: CrewRole @cost(weight: "10")
-  in: [CrewRole!] @cost(weight: "10")
-  nin: [CrewRole!] @cost(weight: "10")
+  priority: Priority
+  shootId: UUID
+  link: String
 }
 
 input DateTimeOperationFilterInput {
@@ -1660,13 +621,6 @@ input DateTimeOperationFilterInput {
   nlte: DateTime @cost(weight: "10")
 }
 
-input DayOfWeekOperationFilterInput {
-  eq: DayOfWeek @cost(weight: "10")
-  neq: DayOfWeek @cost(weight: "10")
-  in: [DayOfWeek!] @cost(weight: "10")
-  nin: [DayOfWeek!] @cost(weight: "10")
-}
-
 input DecimalOperationFilterInput {
   eq: Decimal @cost(weight: "10")
   neq: Decimal @cost(weight: "10")
@@ -1680,76 +634,6 @@ input DecimalOperationFilterInput {
   nlt: Decimal @cost(weight: "10")
   lte: Decimal @cost(weight: "10")
   nlte: Decimal @cost(weight: "10")
-}
-
-input DeliverableFilterInput {
-  and: [DeliverableFilterInput!]
-  or: [DeliverableFilterInput!]
-  taskId: UuidOperationFilterInput
-  task: WorkTaskFilterInput
-  title: StringOperationFilterInput
-  status: DeliverableStatusOperationFilterInput
-  reviewDueUtc: DateTimeOperationFilterInput
-  currentVersionNumber: IntOperationFilterInput
-  approvedVersionId: UuidOperationFilterInput
-  versions: ListFilterInputTypeOfDeliverableVersionFilterInput
-  organisationId: UuidOperationFilterInput
-  createdAtUtc: DateTimeOperationFilterInput
-  createdByUserId: UuidOperationFilterInput
-  updatedAtUtc: DateTimeOperationFilterInput
-  updatedByUserId: UuidOperationFilterInput
-  isDeleted: BooleanOperationFilterInput
-  deletedAtUtc: DateTimeOperationFilterInput
-  version: LongOperationFilterInput
-  id: UuidOperationFilterInput
-}
-
-input DeliverableSortInput {
-  taskId: SortEnumType @cost(weight: "10")
-  task: WorkTaskSortInput @cost(weight: "10")
-  title: SortEnumType @cost(weight: "10")
-  status: SortEnumType @cost(weight: "10")
-  reviewDueUtc: SortEnumType @cost(weight: "10")
-  currentVersionNumber: SortEnumType @cost(weight: "10")
-  approvedVersionId: SortEnumType @cost(weight: "10")
-  organisationId: SortEnumType @cost(weight: "10")
-  createdAtUtc: SortEnumType @cost(weight: "10")
-  createdByUserId: SortEnumType @cost(weight: "10")
-  updatedAtUtc: SortEnumType @cost(weight: "10")
-  updatedByUserId: SortEnumType @cost(weight: "10")
-  isDeleted: SortEnumType @cost(weight: "10")
-  deletedAtUtc: SortEnumType @cost(weight: "10")
-  version: SortEnumType @cost(weight: "10")
-  id: SortEnumType @cost(weight: "10")
-}
-
-input DeliverableStatusOperationFilterInput {
-  eq: DeliverableStatus @cost(weight: "10")
-  neq: DeliverableStatus @cost(weight: "10")
-  in: [DeliverableStatus!] @cost(weight: "10")
-  nin: [DeliverableStatus!] @cost(weight: "10")
-}
-
-input DeliverableVersionFilterInput {
-  and: [DeliverableVersionFilterInput!]
-  or: [DeliverableVersionFilterInput!]
-  deliverableId: UuidOperationFilterInput
-  number: IntOperationFilterInput
-  submittedById: UuidOperationFilterInput
-  submittedBy: MemberFilterInput
-  submittedAtUtc: DateTimeOperationFilterInput
-  notes: StringOperationFilterInput
-  assetUrl: StringOperationFilterInput
-  fileAssetId: UuidOperationFilterInput
-  organisationId: UuidOperationFilterInput
-  createdAtUtc: DateTimeOperationFilterInput
-  createdByUserId: UuidOperationFilterInput
-  updatedAtUtc: DateTimeOperationFilterInput
-  updatedByUserId: UuidOperationFilterInput
-  isDeleted: BooleanOperationFilterInput
-  deletedAtUtc: DateTimeOperationFilterInput
-  version: LongOperationFilterInput
-  id: UuidOperationFilterInput
 }
 
 input DepartmentFilterInput {
@@ -1771,240 +655,6 @@ input DepartmentFilterInput {
 input DepartmentSortInput {
   name: SortEnumType @cost(weight: "10")
   description: SortEnumType @cost(weight: "10")
-  organisationId: SortEnumType @cost(weight: "10")
-  createdAtUtc: SortEnumType @cost(weight: "10")
-  createdByUserId: SortEnumType @cost(weight: "10")
-  updatedAtUtc: SortEnumType @cost(weight: "10")
-  updatedByUserId: SortEnumType @cost(weight: "10")
-  isDeleted: SortEnumType @cost(weight: "10")
-  deletedAtUtc: SortEnumType @cost(weight: "10")
-  version: SortEnumType @cost(weight: "10")
-  id: SortEnumType @cost(weight: "10")
-}
-
-input EditingAssignmentFilterInput {
-  and: [EditingAssignmentFilterInput!]
-  or: [EditingAssignmentFilterInput!]
-  code: StringOperationFilterInput
-  taskId: UuidOperationFilterInput
-  task: WorkTaskFilterInput
-  shootId: UuidOperationFilterInput
-  shoot: ShootFilterInput
-  editorId: UuidOperationFilterInput
-  editor: MemberFilterInput
-  deliverableTitle: StringOperationFilterInput
-  editingType: StringOperationFilterInput
-  outputFormat: StringOperationFilterInput
-  aspectRatio: StringOperationFilterInput
-  expectedDurationSeconds: IntOperationFilterInput
-  rawFootageUrl: StringOperationFilterInput
-  referenceUrl: StringOperationFilterInput
-  instructions: StringOperationFilterInput
-  startUtc: DateTimeOperationFilterInput
-  deadlineUtc: DateTimeOperationFilterInput
-  estimatedHours: DecimalOperationFilterInput
-  status: EditingStatusOperationFilterInput
-  finalOutputUrl: StringOperationFilterInput
-  sourceKey: StringOperationFilterInput
-  organisationId: UuidOperationFilterInput
-  createdAtUtc: DateTimeOperationFilterInput
-  createdByUserId: UuidOperationFilterInput
-  updatedAtUtc: DateTimeOperationFilterInput
-  updatedByUserId: UuidOperationFilterInput
-  isDeleted: BooleanOperationFilterInput
-  deletedAtUtc: DateTimeOperationFilterInput
-  version: LongOperationFilterInput
-  id: UuidOperationFilterInput
-}
-
-input EditingAssignmentSortInput {
-  code: SortEnumType @cost(weight: "10")
-  taskId: SortEnumType @cost(weight: "10")
-  task: WorkTaskSortInput @cost(weight: "10")
-  shootId: SortEnumType @cost(weight: "10")
-  shoot: ShootSortInput @cost(weight: "10")
-  editorId: SortEnumType @cost(weight: "10")
-  editor: MemberSortInput @cost(weight: "10")
-  deliverableTitle: SortEnumType @cost(weight: "10")
-  editingType: SortEnumType @cost(weight: "10")
-  outputFormat: SortEnumType @cost(weight: "10")
-  aspectRatio: SortEnumType @cost(weight: "10")
-  expectedDurationSeconds: SortEnumType @cost(weight: "10")
-  rawFootageUrl: SortEnumType @cost(weight: "10")
-  referenceUrl: SortEnumType @cost(weight: "10")
-  instructions: SortEnumType @cost(weight: "10")
-  startUtc: SortEnumType @cost(weight: "10")
-  deadlineUtc: SortEnumType @cost(weight: "10")
-  estimatedHours: SortEnumType @cost(weight: "10")
-  status: SortEnumType @cost(weight: "10")
-  finalOutputUrl: SortEnumType @cost(weight: "10")
-  sourceKey: SortEnumType @cost(weight: "10")
-  organisationId: SortEnumType @cost(weight: "10")
-  createdAtUtc: SortEnumType @cost(weight: "10")
-  createdByUserId: SortEnumType @cost(weight: "10")
-  updatedAtUtc: SortEnumType @cost(weight: "10")
-  updatedByUserId: SortEnumType @cost(weight: "10")
-  isDeleted: SortEnumType @cost(weight: "10")
-  deletedAtUtc: SortEnumType @cost(weight: "10")
-  version: SortEnumType @cost(weight: "10")
-  id: SortEnumType @cost(weight: "10")
-}
-
-input EditingStatusOperationFilterInput {
-  eq: EditingStatus @cost(weight: "10")
-  neq: EditingStatus @cost(weight: "10")
-  in: [EditingStatus!] @cost(weight: "10")
-  nin: [EditingStatus!] @cost(weight: "10")
-}
-
-input EditingUpdateInput {
-  editorId: UUID
-  editingType: String
-  outputFormat: String
-  aspectRatio: String
-  expectedDurationSeconds: Int
-  rawFootageUrl: String
-  referenceUrl: String
-  instructions: String
-  startUtc: DateTime
-  deadlineUtc: DateTime
-  estimatedHours: Decimal
-  status: EditingStatus
-  finalOutputUrl: String
-  acknowledgeOverload: Boolean! = false
-}
-
-input EmployeeLeaveFilterInput {
-  and: [EmployeeLeaveFilterInput!]
-  or: [EmployeeLeaveFilterInput!]
-  memberId: UuidOperationFilterInput
-  member: MemberFilterInput
-  startUtc: DateTimeOperationFilterInput
-  endUtc: DateTimeOperationFilterInput
-  type: LeaveTypeOperationFilterInput
-  note: StringOperationFilterInput
-  organisationId: UuidOperationFilterInput
-  createdAtUtc: DateTimeOperationFilterInput
-  createdByUserId: UuidOperationFilterInput
-  updatedAtUtc: DateTimeOperationFilterInput
-  updatedByUserId: UuidOperationFilterInput
-  isDeleted: BooleanOperationFilterInput
-  deletedAtUtc: DateTimeOperationFilterInput
-  version: LongOperationFilterInput
-  id: UuidOperationFilterInput
-}
-
-input EpicFilterInput {
-  and: [EpicFilterInput!]
-  or: [EpicFilterInput!]
-  projectId: UuidOperationFilterInput
-  name: StringOperationFilterInput
-  description: StringOperationFilterInput
-  colour: StringOperationFilterInput
-  organisationId: UuidOperationFilterInput
-  createdAtUtc: DateTimeOperationFilterInput
-  createdByUserId: UuidOperationFilterInput
-  updatedAtUtc: DateTimeOperationFilterInput
-  updatedByUserId: UuidOperationFilterInput
-  isDeleted: BooleanOperationFilterInput
-  deletedAtUtc: DateTimeOperationFilterInput
-  version: LongOperationFilterInput
-  id: UuidOperationFilterInput
-}
-
-input EpicSortInput {
-  projectId: SortEnumType @cost(weight: "10")
-  name: SortEnumType @cost(weight: "10")
-  description: SortEnumType @cost(weight: "10")
-  colour: SortEnumType @cost(weight: "10")
-  organisationId: SortEnumType @cost(weight: "10")
-  createdAtUtc: SortEnumType @cost(weight: "10")
-  createdByUserId: SortEnumType @cost(weight: "10")
-  updatedAtUtc: SortEnumType @cost(weight: "10")
-  updatedByUserId: SortEnumType @cost(weight: "10")
-  isDeleted: SortEnumType @cost(weight: "10")
-  deletedAtUtc: SortEnumType @cost(weight: "10")
-  version: SortEnumType @cost(weight: "10")
-  id: SortEnumType @cost(weight: "10")
-}
-
-input EquipmentBookingFilterInput {
-  and: [EquipmentBookingFilterInput!]
-  or: [EquipmentBookingFilterInput!]
-  equipmentId: UuidOperationFilterInput
-  equipment: EquipmentFilterInput
-  shootId: UuidOperationFilterInput
-  startUtc: DateTimeOperationFilterInput
-  endUtc: DateTimeOperationFilterInput
-  purpose: StringOperationFilterInput
-  organisationId: UuidOperationFilterInput
-  createdAtUtc: DateTimeOperationFilterInput
-  createdByUserId: UuidOperationFilterInput
-  updatedAtUtc: DateTimeOperationFilterInput
-  updatedByUserId: UuidOperationFilterInput
-  isDeleted: BooleanOperationFilterInput
-  deletedAtUtc: DateTimeOperationFilterInput
-  version: LongOperationFilterInput
-  id: UuidOperationFilterInput
-}
-
-input EquipmentFilterInput {
-  and: [EquipmentFilterInput!]
-  or: [EquipmentFilterInput!]
-  name: StringOperationFilterInput
-  category: StringOperationFilterInput
-  serialNumber: StringOperationFilterInput
-  isActive: BooleanOperationFilterInput
-  organisationId: UuidOperationFilterInput
-  createdAtUtc: DateTimeOperationFilterInput
-  createdByUserId: UuidOperationFilterInput
-  updatedAtUtc: DateTimeOperationFilterInput
-  updatedByUserId: UuidOperationFilterInput
-  isDeleted: BooleanOperationFilterInput
-  deletedAtUtc: DateTimeOperationFilterInput
-  version: LongOperationFilterInput
-  id: UuidOperationFilterInput
-}
-
-input FileAssetFilterInput {
-  and: [FileAssetFilterInput!]
-  or: [FileAssetFilterInput!]
-  fileName: StringOperationFilterInput
-  contentType: StringOperationFilterInput
-  sizeBytes: LongOperationFilterInput
-  storage: StorageKindOperationFilterInput
-  location: StringOperationFilterInput
-  category: StringOperationFilterInput
-  clientId: UuidOperationFilterInput
-  projectId: UuidOperationFilterInput
-  taskId: UuidOperationFilterInput
-  versionNumber: IntOperationFilterInput
-  previousVersionId: UuidOperationFilterInput
-  sha256: StringOperationFilterInput
-  organisationId: UuidOperationFilterInput
-  createdAtUtc: DateTimeOperationFilterInput
-  createdByUserId: UuidOperationFilterInput
-  updatedAtUtc: DateTimeOperationFilterInput
-  updatedByUserId: UuidOperationFilterInput
-  isDeleted: BooleanOperationFilterInput
-  deletedAtUtc: DateTimeOperationFilterInput
-  version: LongOperationFilterInput
-  id: UuidOperationFilterInput
-}
-
-input FileAssetSortInput {
-  fileName: SortEnumType @cost(weight: "10")
-  contentType: SortEnumType @cost(weight: "10")
-  sizeBytes: SortEnumType @cost(weight: "10")
-  storage: SortEnumType @cost(weight: "10")
-  location: SortEnumType @cost(weight: "10")
-  category: SortEnumType @cost(weight: "10")
-  clientId: SortEnumType @cost(weight: "10")
-  projectId: SortEnumType @cost(weight: "10")
-  taskId: SortEnumType @cost(weight: "10")
-  versionNumber: SortEnumType @cost(weight: "10")
-  previousVersionId: SortEnumType @cost(weight: "10")
-  sha256: SortEnumType @cost(weight: "10")
   organisationId: SortEnumType @cost(weight: "10")
   createdAtUtc: SortEnumType @cost(weight: "10")
   createdByUserId: SortEnumType @cost(weight: "10")
@@ -2052,118 +702,6 @@ input InviteRequestInput {
   tier: AccountTier!
   departmentId: UUID
   sendEmail: Boolean! = true
-}
-
-input KeyValuePairOfStringAndStringFilterInput {
-  and: [KeyValuePairOfStringAndStringFilterInput!]
-  or: [KeyValuePairOfStringAndStringFilterInput!]
-  key: StringOperationFilterInput
-  value: StringOperationFilterInput
-}
-
-input LeaveTypeOperationFilterInput {
-  eq: LeaveType @cost(weight: "10")
-  neq: LeaveType @cost(weight: "10")
-  in: [LeaveType!] @cost(weight: "10")
-  nin: [LeaveType!] @cost(weight: "10")
-}
-
-input ListDayOfWeekOperationFilterInput {
-  all: DayOfWeekOperationFilterInput @cost(weight: "10")
-  none: DayOfWeekOperationFilterInput @cost(weight: "10")
-  some: DayOfWeekOperationFilterInput @cost(weight: "10")
-  any: Boolean @cost(weight: "10")
-}
-
-input ListFilterInputTypeOfChecklistEntryFilterInput {
-  all: ChecklistEntryFilterInput @cost(weight: "10")
-  none: ChecklistEntryFilterInput @cost(weight: "10")
-  some: ChecklistEntryFilterInput @cost(weight: "10")
-  any: Boolean @cost(weight: "10")
-}
-
-input ListFilterInputTypeOfChecklistItemFilterInput {
-  all: ChecklistItemFilterInput @cost(weight: "10")
-  none: ChecklistItemFilterInput @cost(weight: "10")
-  some: ChecklistItemFilterInput @cost(weight: "10")
-  any: Boolean @cost(weight: "10")
-}
-
-input ListFilterInputTypeOfClientTeamMemberFilterInput {
-  all: ClientTeamMemberFilterInput @cost(weight: "10")
-  none: ClientTeamMemberFilterInput @cost(weight: "10")
-  some: ClientTeamMemberFilterInput @cost(weight: "10")
-  any: Boolean @cost(weight: "10")
-}
-
-input ListFilterInputTypeOfDeliverableVersionFilterInput {
-  all: DeliverableVersionFilterInput @cost(weight: "10")
-  none: DeliverableVersionFilterInput @cost(weight: "10")
-  some: DeliverableVersionFilterInput @cost(weight: "10")
-  any: Boolean @cost(weight: "10")
-}
-
-input ListFilterInputTypeOfEquipmentBookingFilterInput {
-  all: EquipmentBookingFilterInput @cost(weight: "10")
-  none: EquipmentBookingFilterInput @cost(weight: "10")
-  some: EquipmentBookingFilterInput @cost(weight: "10")
-  any: Boolean @cost(weight: "10")
-}
-
-input ListFilterInputTypeOfKeyValuePairOfStringAndStringFilterInput {
-  all: KeyValuePairOfStringAndStringFilterInput @cost(weight: "10")
-  none: KeyValuePairOfStringAndStringFilterInput @cost(weight: "10")
-  some: KeyValuePairOfStringAndStringFilterInput @cost(weight: "10")
-  any: Boolean @cost(weight: "10")
-}
-
-input ListFilterInputTypeOfMilestoneFilterInput {
-  all: MilestoneFilterInput @cost(weight: "10")
-  none: MilestoneFilterInput @cost(weight: "10")
-  some: MilestoneFilterInput @cost(weight: "10")
-  any: Boolean @cost(weight: "10")
-}
-
-input ListFilterInputTypeOfProjectMemberFilterInput {
-  all: ProjectMemberFilterInput @cost(weight: "10")
-  none: ProjectMemberFilterInput @cost(weight: "10")
-  some: ProjectMemberFilterInput @cost(weight: "10")
-  any: Boolean @cost(weight: "10")
-}
-
-input ListFilterInputTypeOfShootCrewAssignmentFilterInput {
-  all: ShootCrewAssignmentFilterInput @cost(weight: "10")
-  none: ShootCrewAssignmentFilterInput @cost(weight: "10")
-  some: ShootCrewAssignmentFilterInput @cost(weight: "10")
-  any: Boolean @cost(weight: "10")
-}
-
-input ListFilterInputTypeOfTaskCollaboratorFilterInput {
-  all: TaskCollaboratorFilterInput @cost(weight: "10")
-  none: TaskCollaboratorFilterInput @cost(weight: "10")
-  some: TaskCollaboratorFilterInput @cost(weight: "10")
-  any: Boolean @cost(weight: "10")
-}
-
-input ListFilterInputTypeOfWorkflowStageFilterInput {
-  all: WorkflowStageFilterInput @cost(weight: "10")
-  none: WorkflowStageFilterInput @cost(weight: "10")
-  some: WorkflowStageFilterInput @cost(weight: "10")
-  any: Boolean @cost(weight: "10")
-}
-
-input ListFilterInputTypeOfWorkflowTransitionFilterInput {
-  all: WorkflowTransitionFilterInput @cost(weight: "10")
-  none: WorkflowTransitionFilterInput @cost(weight: "10")
-  some: WorkflowTransitionFilterInput @cost(weight: "10")
-  any: Boolean @cost(weight: "10")
-}
-
-input ListStringOperationFilterInput {
-  all: StringOperationFilterInput @cost(weight: "10")
-  none: StringOperationFilterInput @cost(weight: "10")
-  some: StringOperationFilterInput @cost(weight: "10")
-  any: Boolean @cost(weight: "10")
 }
 
 input LocalDateOperationFilterInput {
@@ -2226,10 +764,6 @@ input MemberFilterInput {
   phone: StringOperationFilterInput
   avatarUrl: StringOperationFilterInput
   isActive: BooleanOperationFilterInput
-  workingDays: ListDayOfWeekOperationFilterInput
-  workdayStart: LocalTimeOperationFilterInput
-  workdayEnd: LocalTimeOperationFilterInput
-  dailyCapacityHours: DecimalOperationFilterInput
   organisationId: UuidOperationFilterInput
   createdAtUtc: DateTimeOperationFilterInput
   createdByUserId: UuidOperationFilterInput
@@ -2247,10 +781,6 @@ input MemberProfileInput {
   specialisation: String
   phone: String
   departmentId: UUID
-  workingDays: [DayOfWeek!]
-  workdayStart: LocalTime
-  workdayEnd: LocalTime
-  dailyCapacityHours: Decimal
 }
 
 input MemberSortInput {
@@ -2266,9 +796,6 @@ input MemberSortInput {
   phone: SortEnumType @cost(weight: "10")
   avatarUrl: SortEnumType @cost(weight: "10")
   isActive: SortEnumType @cost(weight: "10")
-  workdayStart: SortEnumType @cost(weight: "10")
-  workdayEnd: SortEnumType @cost(weight: "10")
-  dailyCapacityHours: SortEnumType @cost(weight: "10")
   organisationId: SortEnumType @cost(weight: "10")
   createdAtUtc: SortEnumType @cost(weight: "10")
   createdByUserId: SortEnumType @cost(weight: "10")
@@ -2280,31 +807,11 @@ input MemberSortInput {
   id: SortEnumType @cost(weight: "10")
 }
 
-input MilestoneFilterInput {
-  and: [MilestoneFilterInput!]
-  or: [MilestoneFilterInput!]
-  projectId: UuidOperationFilterInput
-  name: StringOperationFilterInput
-  dueDate: LocalDateOperationFilterInput
-  isCompleted: BooleanOperationFilterInput
-  organisationId: UuidOperationFilterInput
-  createdAtUtc: DateTimeOperationFilterInput
-  createdByUserId: UuidOperationFilterInput
-  updatedAtUtc: DateTimeOperationFilterInput
-  updatedByUserId: UuidOperationFilterInput
-  isDeleted: BooleanOperationFilterInput
-  deletedAtUtc: DateTimeOperationFilterInput
-  version: LongOperationFilterInput
-  id: UuidOperationFilterInput
-}
-
 input MoveTaskInput {
   taskId: UUID!
-  toStageId: UUID!
-  beforeTaskId: UUID
-  afterTaskId: UUID
-  expectedVersion: Long
-  overrideWipLimit: Boolean! = false
+  stage: TaskStage!
+  aboveTaskId: UUID
+  belowTaskId: UUID
 }
 
 input NotificationCategoryOperationFilterInput {
@@ -2336,14 +843,6 @@ input NotificationFilterInput {
   id: UuidOperationFilterInput
 }
 
-input OrganisationSettingsInput {
-  shootBufferMinutes: Int!
-  blockOnScheduleConflict: Boolean!
-  defaultDailyCapacityHours: Decimal!
-  overloadThresholdPercent: Int!
-  blockOnEditorOverload: Boolean!
-}
-
 input PriorityOperationFilterInput {
   eq: Priority @cost(weight: "10")
   neq: Priority @cost(weight: "10")
@@ -2351,27 +850,18 @@ input PriorityOperationFilterInput {
   nin: [Priority!] @cost(weight: "10")
 }
 
-input ProjectFilterInput {
-  and: [ProjectFilterInput!]
-  or: [ProjectFilterInput!]
-  key: StringOperationFilterInput
-  name: StringOperationFilterInput
-  description: StringOperationFilterInput
+input ReminderFilterInput {
+  and: [ReminderFilterInput!]
+  or: [ReminderFilterInput!]
+  title: StringOperationFilterInput
+  notes: StringOperationFilterInput
+  date: LocalDateOperationFilterInput
+  time: LocalTimeOperationFilterInput
+  memberId: UuidOperationFilterInput
+  member: MemberFilterInput
   clientId: UuidOperationFilterInput
   client: ClientFilterInput
-  projectManagerId: UuidOperationFilterInput
-  projectManager: MemberFilterInput
-  workflowId: UuidOperationFilterInput
-  workflow: WorkflowFilterInput
-  startDate: LocalDateOperationFilterInput
-  deadline: LocalDateOperationFilterInput
-  priority: PriorityOperationFilterInput
-  status: ProjectStatusOperationFilterInput
-  visibility: ProjectVisibilityOperationFilterInput
-  usesSprints: BooleanOperationFilterInput
-  taskSequence: IntOperationFilterInput
-  members: ListFilterInputTypeOfProjectMemberFilterInput
-  milestones: ListFilterInputTypeOfMilestoneFilterInput
+  isDone: BooleanOperationFilterInput
   organisationId: UuidOperationFilterInput
   createdAtUtc: DateTimeOperationFilterInput
   createdByUserId: UuidOperationFilterInput
@@ -2383,64 +873,25 @@ input ProjectFilterInput {
   id: UuidOperationFilterInput
 }
 
-input ProjectInput {
-  name: String!
-  key: String!
-  description: String
+input ReminderInput {
+  title: String!
+  date: LocalDate!
+  time: LocalTime
+  notes: String
+  memberId: UUID
   clientId: UUID
-  projectManagerId: UUID
-  workflowId: UUID
-  startDate: LocalDate
-  deadline: LocalDate
-  priority: Priority
-  status: ProjectStatus
-  visibility: ProjectVisibility
-  usesSprints: Boolean
-  memberIds: [UUID!]
 }
 
-input ProjectMemberFilterInput {
-  and: [ProjectMemberFilterInput!]
-  or: [ProjectMemberFilterInput!]
-  projectId: UuidOperationFilterInput
-  memberId: UuidOperationFilterInput
-  member: MemberFilterInput
-  role: ProjectRoleOperationFilterInput
-  organisationId: UuidOperationFilterInput
-  createdAtUtc: DateTimeOperationFilterInput
-  createdByUserId: UuidOperationFilterInput
-  updatedAtUtc: DateTimeOperationFilterInput
-  updatedByUserId: UuidOperationFilterInput
-  isDeleted: BooleanOperationFilterInput
-  deletedAtUtc: DateTimeOperationFilterInput
-  version: LongOperationFilterInput
-  id: UuidOperationFilterInput
-}
-
-input ProjectRoleOperationFilterInput {
-  eq: ProjectRole @cost(weight: "10")
-  neq: ProjectRole @cost(weight: "10")
-  in: [ProjectRole!] @cost(weight: "10")
-  nin: [ProjectRole!] @cost(weight: "10")
-}
-
-input ProjectSortInput {
-  key: SortEnumType @cost(weight: "10")
-  name: SortEnumType @cost(weight: "10")
-  description: SortEnumType @cost(weight: "10")
+input ReminderSortInput {
+  title: SortEnumType @cost(weight: "10")
+  notes: SortEnumType @cost(weight: "10")
+  date: SortEnumType @cost(weight: "10")
+  time: SortEnumType @cost(weight: "10")
+  memberId: SortEnumType @cost(weight: "10")
+  member: MemberSortInput @cost(weight: "10")
   clientId: SortEnumType @cost(weight: "10")
   client: ClientSortInput @cost(weight: "10")
-  projectManagerId: SortEnumType @cost(weight: "10")
-  projectManager: MemberSortInput @cost(weight: "10")
-  workflowId: SortEnumType @cost(weight: "10")
-  workflow: WorkflowSortInput @cost(weight: "10")
-  startDate: SortEnumType @cost(weight: "10")
-  deadline: SortEnumType @cost(weight: "10")
-  priority: SortEnumType @cost(weight: "10")
-  status: SortEnumType @cost(weight: "10")
-  visibility: SortEnumType @cost(weight: "10")
-  usesSprints: SortEnumType @cost(weight: "10")
-  taskSequence: SortEnumType @cost(weight: "10")
+  isDone: SortEnumType @cost(weight: "10")
   organisationId: SortEnumType @cost(weight: "10")
   createdAtUtc: SortEnumType @cost(weight: "10")
   createdByUserId: SortEnumType @cost(weight: "10")
@@ -2452,114 +903,41 @@ input ProjectSortInput {
   id: SortEnumType @cost(weight: "10")
 }
 
-input ProjectStatusOperationFilterInput {
-  eq: ProjectStatus @cost(weight: "10")
-  neq: ProjectStatus @cost(weight: "10")
-  in: [ProjectStatus!] @cost(weight: "10")
-  nin: [ProjectStatus!] @cost(weight: "10")
-}
-
-input ProjectVisibilityOperationFilterInput {
-  eq: ProjectVisibility @cost(weight: "10")
-  neq: ProjectVisibility @cost(weight: "10")
-  in: [ProjectVisibility!] @cost(weight: "10")
-  nin: [ProjectVisibility!] @cost(weight: "10")
-}
-
-input ReportFilterInput {
-  from: LocalDate!
-  to: LocalDate!
-  clientId: UUID
-  projectId: UUID
-  memberId: UUID
-  departmentId: UUID
-}
-
-input ReviewCommentSortInput {
-  deliverableVersionId: SortEnumType @cost(weight: "10")
-  authorId: SortEnumType @cost(weight: "10")
-  author: MemberSortInput @cost(weight: "10")
-  parentCommentId: SortEnumType @cost(weight: "10")
-  body: SortEnumType @cost(weight: "10")
-  timestampSeconds: SortEnumType @cost(weight: "10")
-  isResolved: SortEnumType @cost(weight: "10")
-  organisationId: SortEnumType @cost(weight: "10")
-  createdAtUtc: SortEnumType @cost(weight: "10")
-  createdByUserId: SortEnumType @cost(weight: "10")
-  updatedAtUtc: SortEnumType @cost(weight: "10")
-  updatedByUserId: SortEnumType @cost(weight: "10")
-  isDeleted: SortEnumType @cost(weight: "10")
-  deletedAtUtc: SortEnumType @cost(weight: "10")
-  version: SortEnumType @cost(weight: "10")
-  id: SortEnumType @cost(weight: "10")
-}
-
-input ReviewDecisionInput {
-  versionId: UUID!
-  decision: ApprovalDecision!
-  note: String
-  source: ApprovalSource! = INTERNAL
-}
-
-input SavedViewInput {
-  page: String!
-  name: String!
-  stateJson: String!
-  isShared: Boolean!
-}
-
-input ShootCrewAssignmentFilterInput {
-  and: [ShootCrewAssignmentFilterInput!]
-  or: [ShootCrewAssignmentFilterInput!]
-  shootId: UuidOperationFilterInput
-  shoot: ShootFilterInput
-  memberId: UuidOperationFilterInput
-  member: MemberFilterInput
-  role: CrewRoleOperationFilterInput
-  organisationId: UuidOperationFilterInput
-  createdAtUtc: DateTimeOperationFilterInput
-  createdByUserId: UuidOperationFilterInput
-  updatedAtUtc: DateTimeOperationFilterInput
-  updatedByUserId: UuidOperationFilterInput
-  isDeleted: BooleanOperationFilterInput
-  deletedAtUtc: DateTimeOperationFilterInput
-  version: LongOperationFilterInput
-  id: UuidOperationFilterInput
+input ShootDataInput {
+  dataLink: String
+  dataSizeGb: Decimal
+  cardCount: Int
+  backupDone: Boolean! = false
+  notes: String
+  createEditTask: Boolean! = false
+  editorId: UUID
+  editDueDate: LocalDate
 }
 
 input ShootFilterInput {
   and: [ShootFilterInput!]
   or: [ShootFilterInput!]
-  code: StringOperationFilterInput
   title: StringOperationFilterInput
   clientId: UuidOperationFilterInput
   client: ClientFilterInput
-  projectId: UuidOperationFilterInput
-  project: ProjectFilterInput
-  taskId: UuidOperationFilterInput
-  task: WorkTaskFilterInput
-  type: ShootTypeOperationFilterInput
-  status: ShootStatusOperationFilterInput
-  startUtc: DateTimeOperationFilterInput
-  endUtc: DateTimeOperationFilterInput
-  reportingTimeUtc: DateTimeOperationFilterInput
+  date: LocalDateOperationFilterInput
+  startTime: LocalTimeOperationFilterInput
+  endTime: LocalTimeOperationFilterInput
   location: StringOperationFilterInput
-  locationMapUrl: StringOperationFilterInput
-  brief: StringOperationFilterInput
-  talentDetails: StringOperationFilterInput
-  shotList: StringOperationFilterInput
-  storyboardUrl: StringOperationFilterInput
-  specialInstructions: StringOperationFilterInput
-  transportDetails: StringOperationFilterInput
-  internalComments: StringOperationFilterInput
-  referenceImageUrls: ListStringOperationFilterInput
-  productionChecklist: ListFilterInputTypeOfChecklistEntryFilterInput
-  crew: ListFilterInputTypeOfShootCrewAssignmentFilterInput
-  equipment: ListFilterInputTypeOfEquipmentBookingFilterInput
-  completedAtUtc: DateTimeOperationFilterInput
-  overrideReason: StringOperationFilterInput
-  blockStartUtc: DateTimeOperationFilterInput
-  isActiveForScheduling: BooleanOperationFilterInput
+  cinematographerId: UuidOperationFilterInput
+  cinematographer: MemberFilterInput
+  moodboardUrl: StringOperationFilterInput
+  notes: StringOperationFilterInput
+  status: ShootStatusOperationFilterInput
+  dataReceivedAtUtc: DateTimeOperationFilterInput
+  dataReceivedById: UuidOperationFilterInput
+  dataReceivedBy: MemberFilterInput
+  dataLink: StringOperationFilterInput
+  dataSizeGb: DecimalOperationFilterInput
+  cardCount: IntOperationFilterInput
+  backupDone: BooleanOperationFilterInput
+  dataNotes: StringOperationFilterInput
+  hasData: BooleanOperationFilterInput
   organisationId: UuidOperationFilterInput
   createdAtUtc: DateTimeOperationFilterInput
   createdByUserId: UuidOperationFilterInput
@@ -2573,57 +951,39 @@ input ShootFilterInput {
 
 input ShootInput {
   title: String!
+  date: LocalDate!
+  startTime: LocalTime!
+  endTime: LocalTime
   clientId: UUID
-  projectId: UUID
-  taskId: UUID
-  type: ShootType!
-  startUtc: DateTime!
-  endUtc: DateTime!
-  reportingTimeUtc: DateTime
   location: String
-  locationMapUrl: String
-  brief: String
-  talentDetails: String
-  shotList: String
-  storyboardUrl: String
-  specialInstructions: String
-  transportDetails: String
-  internalComments: String
-  referenceImageUrls: [String!]
-  checklist: [String!]
-  crew: [CrewInput!]!
-  equipmentIds: [UUID!]
-  status: ShootStatus
-  overrideReason: String
+  cinematographerId: UUID
+  moodboardUrl: String
+  notes: String
+  addToBoard: Boolean! = true
 }
 
 input ShootSortInput {
-  code: SortEnumType @cost(weight: "10")
   title: SortEnumType @cost(weight: "10")
   clientId: SortEnumType @cost(weight: "10")
   client: ClientSortInput @cost(weight: "10")
-  projectId: SortEnumType @cost(weight: "10")
-  project: ProjectSortInput @cost(weight: "10")
-  taskId: SortEnumType @cost(weight: "10")
-  task: WorkTaskSortInput @cost(weight: "10")
-  type: SortEnumType @cost(weight: "10")
-  status: SortEnumType @cost(weight: "10")
-  startUtc: SortEnumType @cost(weight: "10")
-  endUtc: SortEnumType @cost(weight: "10")
-  reportingTimeUtc: SortEnumType @cost(weight: "10")
+  date: SortEnumType @cost(weight: "10")
+  startTime: SortEnumType @cost(weight: "10")
+  endTime: SortEnumType @cost(weight: "10")
   location: SortEnumType @cost(weight: "10")
-  locationMapUrl: SortEnumType @cost(weight: "10")
-  brief: SortEnumType @cost(weight: "10")
-  talentDetails: SortEnumType @cost(weight: "10")
-  shotList: SortEnumType @cost(weight: "10")
-  storyboardUrl: SortEnumType @cost(weight: "10")
-  specialInstructions: SortEnumType @cost(weight: "10")
-  transportDetails: SortEnumType @cost(weight: "10")
-  internalComments: SortEnumType @cost(weight: "10")
-  completedAtUtc: SortEnumType @cost(weight: "10")
-  overrideReason: SortEnumType @cost(weight: "10")
-  blockStartUtc: SortEnumType @cost(weight: "10")
-  isActiveForScheduling: SortEnumType @cost(weight: "10")
+  cinematographerId: SortEnumType @cost(weight: "10")
+  cinematographer: MemberSortInput @cost(weight: "10")
+  moodboardUrl: SortEnumType @cost(weight: "10")
+  notes: SortEnumType @cost(weight: "10")
+  status: SortEnumType @cost(weight: "10")
+  dataReceivedAtUtc: SortEnumType @cost(weight: "10")
+  dataReceivedById: SortEnumType @cost(weight: "10")
+  dataReceivedBy: MemberSortInput @cost(weight: "10")
+  dataLink: SortEnumType @cost(weight: "10")
+  dataSizeGb: SortEnumType @cost(weight: "10")
+  cardCount: SortEnumType @cost(weight: "10")
+  backupDone: SortEnumType @cost(weight: "10")
+  dataNotes: SortEnumType @cost(weight: "10")
+  hasData: SortEnumType @cost(weight: "10")
   organisationId: SortEnumType @cost(weight: "10")
   createdAtUtc: SortEnumType @cost(weight: "10")
   createdByUserId: SortEnumType @cost(weight: "10")
@@ -2642,94 +1002,6 @@ input ShootStatusOperationFilterInput {
   nin: [ShootStatus!] @cost(weight: "10")
 }
 
-input ShootTypeOperationFilterInput {
-  eq: ShootType @cost(weight: "10")
-  neq: ShootType @cost(weight: "10")
-  in: [ShootType!] @cost(weight: "10")
-  nin: [ShootType!] @cost(weight: "10")
-}
-
-input SprintFilterInput {
-  and: [SprintFilterInput!]
-  or: [SprintFilterInput!]
-  projectId: UuidOperationFilterInput
-  name: StringOperationFilterInput
-  goal: StringOperationFilterInput
-  startDate: LocalDateOperationFilterInput
-  endDate: LocalDateOperationFilterInput
-  state: SprintStateOperationFilterInput
-  capacityPoints: IntOperationFilterInput
-  completedAtUtc: DateTimeOperationFilterInput
-  organisationId: UuidOperationFilterInput
-  createdAtUtc: DateTimeOperationFilterInput
-  createdByUserId: UuidOperationFilterInput
-  updatedAtUtc: DateTimeOperationFilterInput
-  updatedByUserId: UuidOperationFilterInput
-  isDeleted: BooleanOperationFilterInput
-  deletedAtUtc: DateTimeOperationFilterInput
-  version: LongOperationFilterInput
-  id: UuidOperationFilterInput
-}
-
-input SprintInput {
-  projectId: UUID!
-  name: String!
-  goal: String
-  startDate: LocalDate!
-  endDate: LocalDate!
-  capacityPoints: Int
-}
-
-input SprintSortInput {
-  projectId: SortEnumType @cost(weight: "10")
-  name: SortEnumType @cost(weight: "10")
-  goal: SortEnumType @cost(weight: "10")
-  startDate: SortEnumType @cost(weight: "10")
-  endDate: SortEnumType @cost(weight: "10")
-  state: SortEnumType @cost(weight: "10")
-  capacityPoints: SortEnumType @cost(weight: "10")
-  completedAtUtc: SortEnumType @cost(weight: "10")
-  organisationId: SortEnumType @cost(weight: "10")
-  createdAtUtc: SortEnumType @cost(weight: "10")
-  createdByUserId: SortEnumType @cost(weight: "10")
-  updatedAtUtc: SortEnumType @cost(weight: "10")
-  updatedByUserId: SortEnumType @cost(weight: "10")
-  isDeleted: SortEnumType @cost(weight: "10")
-  deletedAtUtc: SortEnumType @cost(weight: "10")
-  version: SortEnumType @cost(weight: "10")
-  id: SortEnumType @cost(weight: "10")
-}
-
-input SprintStateOperationFilterInput {
-  eq: SprintState @cost(weight: "10")
-  neq: SprintState @cost(weight: "10")
-  in: [SprintState!] @cost(weight: "10")
-  nin: [SprintState!] @cost(weight: "10")
-}
-
-input StageCategoryOperationFilterInput {
-  eq: StageCategory @cost(weight: "10")
-  neq: StageCategory @cost(weight: "10")
-  in: [StageCategory!] @cost(weight: "10")
-  nin: [StageCategory!] @cost(weight: "10")
-}
-
-input StageInput {
-  name: String!
-  category: StageCategory!
-  wipLimit: Int
-  executionTeamCanEnter: Boolean!
-  isApprovalStage: Boolean!
-  colour: String
-}
-
-input StorageKindOperationFilterInput {
-  eq: StorageKind @cost(weight: "10")
-  neq: StorageKind @cost(weight: "10")
-  in: [StorageKind!] @cost(weight: "10")
-  nin: [StorageKind!] @cost(weight: "10")
-}
-
 input StringOperationFilterInput {
   and: [StringOperationFilterInput!]
   or: [StringOperationFilterInput!]
@@ -2745,116 +1017,28 @@ input StringOperationFilterInput {
   nendsWith: String @cost(weight: "20")
 }
 
-input SubmitVersionInput {
-  taskId: UUID!
-  deliverableId: UUID
-  deliverableTitle: String
-  assetUrl: String
-  fileAssetId: UUID
-  notes: String
+input TaskPhaseOperationFilterInput {
+  eq: TaskPhase @cost(weight: "10")
+  neq: TaskPhase @cost(weight: "10")
+  in: [TaskPhase!] @cost(weight: "10")
+  nin: [TaskPhase!] @cost(weight: "10")
 }
 
-input TaskCollaboratorFilterInput {
-  and: [TaskCollaboratorFilterInput!]
-  or: [TaskCollaboratorFilterInput!]
-  taskId: UuidOperationFilterInput
-  memberId: UuidOperationFilterInput
-  member: MemberFilterInput
-  role: CollaboratorRoleOperationFilterInput
-  organisationId: UuidOperationFilterInput
-  createdAtUtc: DateTimeOperationFilterInput
-  createdByUserId: UuidOperationFilterInput
-  updatedAtUtc: DateTimeOperationFilterInput
-  updatedByUserId: UuidOperationFilterInput
-  isDeleted: BooleanOperationFilterInput
-  deletedAtUtc: DateTimeOperationFilterInput
-  version: LongOperationFilterInput
-  id: UuidOperationFilterInput
-}
-
-input TaskCommentSortInput {
-  taskId: SortEnumType @cost(weight: "10")
-  authorId: SortEnumType @cost(weight: "10")
-  author: MemberSortInput @cost(weight: "10")
-  parentCommentId: SortEnumType @cost(weight: "10")
-  body: SortEnumType @cost(weight: "10")
-  editedAtUtc: SortEnumType @cost(weight: "10")
-  organisationId: SortEnumType @cost(weight: "10")
-  createdAtUtc: SortEnumType @cost(weight: "10")
-  createdByUserId: SortEnumType @cost(weight: "10")
-  updatedAtUtc: SortEnumType @cost(weight: "10")
-  updatedByUserId: SortEnumType @cost(weight: "10")
-  isDeleted: SortEnumType @cost(weight: "10")
-  deletedAtUtc: SortEnumType @cost(weight: "10")
-  version: SortEnumType @cost(weight: "10")
-  id: SortEnumType @cost(weight: "10")
-}
-
-input TaskTypeFilterInput {
-  and: [TaskTypeFilterInput!]
-  or: [TaskTypeFilterInput!]
-  name: StringOperationFilterInput
-  icon: StringOperationFilterInput
-  isSystem: BooleanOperationFilterInput
-  organisationId: UuidOperationFilterInput
-  createdAtUtc: DateTimeOperationFilterInput
-  createdByUserId: UuidOperationFilterInput
-  updatedAtUtc: DateTimeOperationFilterInput
-  updatedByUserId: UuidOperationFilterInput
-  isDeleted: BooleanOperationFilterInput
-  deletedAtUtc: DateTimeOperationFilterInput
-  version: LongOperationFilterInput
-  id: UuidOperationFilterInput
-}
-
-input TaskTypeSortInput {
-  name: SortEnumType @cost(weight: "10")
-  icon: SortEnumType @cost(weight: "10")
-  isSystem: SortEnumType @cost(weight: "10")
-  organisationId: SortEnumType @cost(weight: "10")
-  createdAtUtc: SortEnumType @cost(weight: "10")
-  createdByUserId: SortEnumType @cost(weight: "10")
-  updatedAtUtc: SortEnumType @cost(weight: "10")
-  updatedByUserId: SortEnumType @cost(weight: "10")
-  isDeleted: SortEnumType @cost(weight: "10")
-  deletedAtUtc: SortEnumType @cost(weight: "10")
-  version: SortEnumType @cost(weight: "10")
-  id: SortEnumType @cost(weight: "10")
-}
-
-input TimeLogSortInput {
-  taskId: SortEnumType @cost(weight: "10")
-  memberId: SortEnumType @cost(weight: "10")
-  date: SortEnumType @cost(weight: "10")
-  hours: SortEnumType @cost(weight: "10")
-  note: SortEnumType @cost(weight: "10")
-  organisationId: SortEnumType @cost(weight: "10")
-  createdAtUtc: SortEnumType @cost(weight: "10")
-  createdByUserId: SortEnumType @cost(weight: "10")
-  updatedAtUtc: SortEnumType @cost(weight: "10")
-  updatedByUserId: SortEnumType @cost(weight: "10")
-  isDeleted: SortEnumType @cost(weight: "10")
-  deletedAtUtc: SortEnumType @cost(weight: "10")
-  version: SortEnumType @cost(weight: "10")
-  id: SortEnumType @cost(weight: "10")
+input TaskStageOperationFilterInput {
+  eq: TaskStage @cost(weight: "10")
+  neq: TaskStage @cost(weight: "10")
+  in: [TaskStage!] @cost(weight: "10")
+  nin: [TaskStage!] @cost(weight: "10")
 }
 
 input UpdateTaskInput {
-  title: String
+  title: String!
   description: String
-  taskTypeId: UUID
-  priority: Priority
-  startDate: LocalDate
+  clientId: UUID
+  assigneeId: UUID
   dueDate: LocalDate
-  clearDueDate: Boolean! = false
-  estimatedHours: Decimal
-  storyPoints: Int
-  epicId: UUID
-  sprintId: UUID
-  clearSprint: Boolean! = false
-  labels: [String!]
-  isBlocked: Boolean
-  blockedReason: String
+  priority: Priority!
+  link: String
 }
 
 input UuidOperationFilterInput {
@@ -2875,47 +1059,22 @@ input UuidOperationFilterInput {
 input WorkTaskFilterInput {
   and: [WorkTaskFilterInput!]
   or: [WorkTaskFilterInput!]
-  number: IntOperationFilterInput
   key: StringOperationFilterInput
   title: StringOperationFilterInput
   description: StringOperationFilterInput
-  projectId: UuidOperationFilterInput
-  project: ProjectFilterInput
   clientId: UuidOperationFilterInput
   client: ClientFilterInput
-  taskTypeId: UuidOperationFilterInput
-  taskType: TaskTypeFilterInput
-  parentTaskId: UuidOperationFilterInput
-  parentTask: WorkTaskFilterInput
-  epicId: UuidOperationFilterInput
-  epic: EpicFilterInput
-  sprintId: UuidOperationFilterInput
-  sprint: SprintFilterInput
-  departmentId: UuidOperationFilterInput
-  stageId: UuidOperationFilterInput
-  stage: WorkflowStageFilterInput
+  phase: TaskPhaseOperationFilterInput
+  stage: TaskStageOperationFilterInput
   rank: FloatOperationFilterInput
-  backlogRank: FloatOperationFilterInput
   assigneeId: UuidOperationFilterInput
   assignee: MemberFilterInput
-  reporterId: UuidOperationFilterInput
-  priority: PriorityOperationFilterInput
-  startDate: LocalDateOperationFilterInput
   dueDate: LocalDateOperationFilterInput
-  estimatedHours: DecimalOperationFilterInput
-  loggedHours: DecimalOperationFilterInput
-  storyPoints: IntOperationFilterInput
-  isBlocked: BooleanOperationFilterInput
-  blockedReason: StringOperationFilterInput
-  blockedAtUtc: DateTimeOperationFilterInput
-  approvalStatus: ApprovalStatusOperationFilterInput
-  revisionCount: IntOperationFilterInput
+  priority: PriorityOperationFilterInput
+  shootId: UuidOperationFilterInput
+  shoot: ShootFilterInput
+  link: StringOperationFilterInput
   completedAtUtc: DateTimeOperationFilterInput
-  customFields: ListFilterInputTypeOfKeyValuePairOfStringAndStringFilterInput
-  labels: ListStringOperationFilterInput
-  recurrence: StringOperationFilterInput
-  collaborators: ListFilterInputTypeOfTaskCollaboratorFilterInput
-  checklist: ListFilterInputTypeOfChecklistItemFilterInput
   organisationId: UuidOperationFilterInput
   createdAtUtc: DateTimeOperationFilterInput
   createdByUserId: UuidOperationFilterInput
@@ -2928,43 +1087,22 @@ input WorkTaskFilterInput {
 }
 
 input WorkTaskSortInput {
-  number: SortEnumType @cost(weight: "10")
   key: SortEnumType @cost(weight: "10")
   title: SortEnumType @cost(weight: "10")
   description: SortEnumType @cost(weight: "10")
-  projectId: SortEnumType @cost(weight: "10")
-  project: ProjectSortInput @cost(weight: "10")
   clientId: SortEnumType @cost(weight: "10")
   client: ClientSortInput @cost(weight: "10")
-  taskTypeId: SortEnumType @cost(weight: "10")
-  taskType: TaskTypeSortInput @cost(weight: "10")
-  parentTaskId: SortEnumType @cost(weight: "10")
-  parentTask: WorkTaskSortInput @cost(weight: "10")
-  epicId: SortEnumType @cost(weight: "10")
-  epic: EpicSortInput @cost(weight: "10")
-  sprintId: SortEnumType @cost(weight: "10")
-  sprint: SprintSortInput @cost(weight: "10")
-  departmentId: SortEnumType @cost(weight: "10")
-  stageId: SortEnumType @cost(weight: "10")
-  stage: WorkflowStageSortInput @cost(weight: "10")
+  phase: SortEnumType @cost(weight: "10")
+  stage: SortEnumType @cost(weight: "10")
   rank: SortEnumType @cost(weight: "10")
-  backlogRank: SortEnumType @cost(weight: "10")
   assigneeId: SortEnumType @cost(weight: "10")
   assignee: MemberSortInput @cost(weight: "10")
-  reporterId: SortEnumType @cost(weight: "10")
-  priority: SortEnumType @cost(weight: "10")
-  startDate: SortEnumType @cost(weight: "10")
   dueDate: SortEnumType @cost(weight: "10")
-  estimatedHours: SortEnumType @cost(weight: "10")
-  loggedHours: SortEnumType @cost(weight: "10")
-  storyPoints: SortEnumType @cost(weight: "10")
-  isBlocked: SortEnumType @cost(weight: "10")
-  blockedReason: SortEnumType @cost(weight: "10")
-  blockedAtUtc: SortEnumType @cost(weight: "10")
-  approvalStatus: SortEnumType @cost(weight: "10")
-  revisionCount: SortEnumType @cost(weight: "10")
+  priority: SortEnumType @cost(weight: "10")
+  shootId: SortEnumType @cost(weight: "10")
+  shoot: ShootSortInput @cost(weight: "10")
+  link: SortEnumType @cost(weight: "10")
   completedAtUtc: SortEnumType @cost(weight: "10")
-  recurrence: SortEnumType @cost(weight: "10")
   organisationId: SortEnumType @cost(weight: "10")
   createdAtUtc: SortEnumType @cost(weight: "10")
   createdByUserId: SortEnumType @cost(weight: "10")
@@ -2974,102 +1112,6 @@ input WorkTaskSortInput {
   deletedAtUtc: SortEnumType @cost(weight: "10")
   version: SortEnumType @cost(weight: "10")
   id: SortEnumType @cost(weight: "10")
-}
-
-input WorkflowFilterInput {
-  and: [WorkflowFilterInput!]
-  or: [WorkflowFilterInput!]
-  name: StringOperationFilterInput
-  department: StringOperationFilterInput
-  isDefault: BooleanOperationFilterInput
-  restrictTransitions: BooleanOperationFilterInput
-  stages: ListFilterInputTypeOfWorkflowStageFilterInput
-  transitions: ListFilterInputTypeOfWorkflowTransitionFilterInput
-  organisationId: UuidOperationFilterInput
-  createdAtUtc: DateTimeOperationFilterInput
-  createdByUserId: UuidOperationFilterInput
-  updatedAtUtc: DateTimeOperationFilterInput
-  updatedByUserId: UuidOperationFilterInput
-  isDeleted: BooleanOperationFilterInput
-  deletedAtUtc: DateTimeOperationFilterInput
-  version: LongOperationFilterInput
-  id: UuidOperationFilterInput
-}
-
-input WorkflowSortInput {
-  name: SortEnumType @cost(weight: "10")
-  department: SortEnumType @cost(weight: "10")
-  isDefault: SortEnumType @cost(weight: "10")
-  restrictTransitions: SortEnumType @cost(weight: "10")
-  organisationId: SortEnumType @cost(weight: "10")
-  createdAtUtc: SortEnumType @cost(weight: "10")
-  createdByUserId: SortEnumType @cost(weight: "10")
-  updatedAtUtc: SortEnumType @cost(weight: "10")
-  updatedByUserId: SortEnumType @cost(weight: "10")
-  isDeleted: SortEnumType @cost(weight: "10")
-  deletedAtUtc: SortEnumType @cost(weight: "10")
-  version: SortEnumType @cost(weight: "10")
-  id: SortEnumType @cost(weight: "10")
-}
-
-input WorkflowStageFilterInput {
-  and: [WorkflowStageFilterInput!]
-  or: [WorkflowStageFilterInput!]
-  workflowId: UuidOperationFilterInput
-  name: StringOperationFilterInput
-  order: IntOperationFilterInput
-  category: StageCategoryOperationFilterInput
-  wipLimit: IntOperationFilterInput
-  colour: StringOperationFilterInput
-  executionTeamCanEnter: BooleanOperationFilterInput
-  isApprovalStage: BooleanOperationFilterInput
-  organisationId: UuidOperationFilterInput
-  createdAtUtc: DateTimeOperationFilterInput
-  createdByUserId: UuidOperationFilterInput
-  updatedAtUtc: DateTimeOperationFilterInput
-  updatedByUserId: UuidOperationFilterInput
-  isDeleted: BooleanOperationFilterInput
-  deletedAtUtc: DateTimeOperationFilterInput
-  version: LongOperationFilterInput
-  id: UuidOperationFilterInput
-}
-
-input WorkflowStageSortInput {
-  workflowId: SortEnumType @cost(weight: "10")
-  name: SortEnumType @cost(weight: "10")
-  order: SortEnumType @cost(weight: "10")
-  category: SortEnumType @cost(weight: "10")
-  wipLimit: SortEnumType @cost(weight: "10")
-  colour: SortEnumType @cost(weight: "10")
-  executionTeamCanEnter: SortEnumType @cost(weight: "10")
-  isApprovalStage: SortEnumType @cost(weight: "10")
-  organisationId: SortEnumType @cost(weight: "10")
-  createdAtUtc: SortEnumType @cost(weight: "10")
-  createdByUserId: SortEnumType @cost(weight: "10")
-  updatedAtUtc: SortEnumType @cost(weight: "10")
-  updatedByUserId: SortEnumType @cost(weight: "10")
-  isDeleted: SortEnumType @cost(weight: "10")
-  deletedAtUtc: SortEnumType @cost(weight: "10")
-  version: SortEnumType @cost(weight: "10")
-  id: SortEnumType @cost(weight: "10")
-}
-
-input WorkflowTransitionFilterInput {
-  and: [WorkflowTransitionFilterInput!]
-  or: [WorkflowTransitionFilterInput!]
-  workflowId: UuidOperationFilterInput
-  fromStageId: UuidOperationFilterInput
-  toStageId: UuidOperationFilterInput
-  minimumTier: AccountTierOperationFilterInput
-  organisationId: UuidOperationFilterInput
-  createdAtUtc: DateTimeOperationFilterInput
-  createdByUserId: UuidOperationFilterInput
-  updatedAtUtc: DateTimeOperationFilterInput
-  updatedByUserId: UuidOperationFilterInput
-  isDeleted: BooleanOperationFilterInput
-  deletedAtUtc: DateTimeOperationFilterInput
-  version: LongOperationFilterInput
-  id: UuidOperationFilterInput
 }
 
 enum AccountTier {
@@ -3088,68 +1130,16 @@ enum ApplyPolicy {
   VALIDATION
 }
 
-enum ApprovalDecision {
-  APPROVED
-  CHANGES_REQUESTED
-  REJECTED
-}
-
-enum ApprovalSource {
-  INTERNAL
-  CLIENT_RECORDED_BY_ACCOUNT_MANAGER
-}
-
-enum ApprovalStatus {
-  NOT_SUBMITTED
-  PENDING_REVIEW
-  REVISION_REQUESTED
-  APPROVED
-}
-
-enum AutomationAction {
-  CREATE_EDITING_TASK
-  NOTIFY_PROJECT_MANAGER
-  NOTIFY_ASSIGNEE
-  MOVE_TO_STAGE
-  COMPLETE_PARENT_TASK
-  CREATE_RECURRING_TASK
-  SEND_SUMMARY
-  ESCALATE
-}
-
-enum AutomationRunStatus {
-  SUCCEEDED
-  FAILED
-  SKIPPED
-}
-
-enum AutomationTrigger {
-  SHOOT_COMPLETED
-  TASK_ENTERED_STAGE
-  REVISION_REQUESTED
-  DEADLINE_APPROACHING
-  TASK_OVERDUE
-  ALL_SUBTASKS_COMPLETED
-  DELIVERABLE_APPROVED
-  SCHEDULE
-  TASK_BLOCKED_FOR
-}
-
-enum CalendarEventType {
-  CLIENT_MEETING
-  INTERNAL_MEETING
-  REVIEW_SESSION
-  CONTENT_DELIVERY
-  DEADLINE
-  OTHER
+enum CalendarCategory {
+  PRODUCTION
+  POST_PRODUCTION
+  MANAGERIAL
 }
 
 enum CalendarItemKind {
   SHOOT
-  EDITING
-  TASK_DUE
-  LEAVE
-  EVENT
+  TASK
+  REMINDER
 }
 
 enum ClientStatus {
@@ -3159,47 +1149,6 @@ enum ClientStatus {
   ARCHIVED
 }
 
-enum CollaboratorRole {
-  COLLABORATOR
-  WATCHER
-}
-
-enum ConflictKind {
-  DOUBLE_BOOKED
-  INSUFFICIENT_BUFFER
-  ON_LEAVE
-  EQUIPMENT_BOOKED
-  OUTSIDE_WORKING_HOURS
-  INACTIVE_MEMBER
-}
-
-enum CrewRole {
-  CINEMATOGRAPHER
-  PHOTOGRAPHER
-  CREATIVE_DIRECTOR
-  PRODUCTION_COORDINATOR
-  ASSISTANT
-  OTHER
-}
-
-enum DayOfWeek {
-  SUNDAY
-  MONDAY
-  TUESDAY
-  WEDNESDAY
-  THURSDAY
-  FRIDAY
-  SATURDAY
-}
-
-enum DeliverableStatus {
-  DRAFT
-  IN_REVIEW
-  CHANGES_REQUESTED
-  APPROVED
-  DELIVERED
-}
-
 enum DevicePlatform {
   ANDROID
   I_OS
@@ -3207,84 +1156,26 @@ enum DevicePlatform {
   MAC_CATALYST
 }
 
-enum EditingStatus {
-  RAW_FOOTAGE_RECEIVED
-  ASSIGNED
-  EDITING
-  FIRST_CUT
-  INTERNAL_REVIEW
-  REVISIONS
-  CLIENT_REVIEW
-  APPROVED
-  FINAL_EXPORT
-  DELIVERED
-}
-
-enum LeaveType {
-  LEAVE
-  SICK
-  UNAVAILABLE
-  HOLIDAY
-}
-
 enum NotificationCategory {
   ASSIGNMENT
   DEADLINE
   SCHEDULE
-  REVIEW
-  MENTION
-  ANNOUNCEMENT
-  CONFLICT
-  SPRINT
+  REMINDER
+  DATA
   SYSTEM
 }
 
 enum Priority {
-  LOWEST
   LOW
   MEDIUM
   HIGH
   URGENT
 }
 
-enum ProjectRole {
-  MEMBER
-  LEAD
-  VIEWER
-}
-
-enum ProjectStatus {
-  PLANNING
-  ACTIVE
-  ON_HOLD
-  COMPLETED
-  CANCELLED
-  ARCHIVED
-}
-
-enum ProjectVisibility {
-  ORGANISATION
-  MEMBERS_ONLY
-}
-
 enum ShootStatus {
-  TENTATIVE
-  PLANNING
-  CONFIRMED
   SCHEDULED
-  IN_PROGRESS
-  COMPLETED
-  POSTPONED
+  SHOT
   CANCELLED
-}
-
-enum ShootType {
-  PHOTOSHOOT
-  VIDEO_SHOOT
-  PHOTO_AND_VIDEO
-  EVENT
-  INTERVIEW
-  OTHER
 }
 
 enum SortEnumType {
@@ -3292,23 +1183,26 @@ enum SortEnumType {
   DESC
 }
 
-enum SprintState {
-  PLANNED
-  ACTIVE
-  COMPLETED
-}
-
-enum StageCategory {
-  BACKLOG
-  TO_DO
-  IN_PROGRESS
-  REVIEW
-  DONE
-}
-
 enum StorageKind {
   LOCAL
   EXTERNAL_LINK
+}
+
+enum TaskPhase {
+  PRODUCTION
+  POST_PRODUCTION
+}
+
+enum TaskStage {
+  SCHEDULE
+  MOODBOARD
+  SHOOT_DONE
+  DATA_HANDOVER
+  ASSIGNED
+  EDITING
+  REVIEW
+  READY_TO_POST
+  POSTED
 }
 
 "The authorize directive."

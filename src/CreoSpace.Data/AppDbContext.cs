@@ -5,11 +5,9 @@ using CreoSpace.Domain.Clients;
 using CreoSpace.Domain.Common;
 using CreoSpace.Domain.Operations;
 using CreoSpace.Domain.Organisations;
-using CreoSpace.Domain.Projects;
-using CreoSpace.Domain.Reviews;
-using CreoSpace.Domain.Scheduling;
+using CreoSpace.Domain.Planning;
+using CreoSpace.Domain.Production;
 using CreoSpace.Domain.Tasks;
-using CreoSpace.Domain.Workflows;
 using Microsoft.AspNetCore.Identity;
 using Microsoft.AspNetCore.Identity.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore;
@@ -34,56 +32,19 @@ public class AppDbContext(DbContextOptions<AppDbContext> options, ActorContext a
     public DbSet<Department> Departments => Set<Department>();
     public DbSet<Invitation> Invitations => Set<Invitation>();
 
-    // Clients & projects
+    // Clients
     public DbSet<Client> Clients => Set<Client>();
-    public DbSet<ClientTeamMember> ClientTeamMembers => Set<ClientTeamMember>();
-    public DbSet<Project> Projects => Set<Project>();
-    public DbSet<ProjectMember> ProjectMembers => Set<ProjectMember>();
-    public DbSet<Milestone> Milestones => Set<Milestone>();
-    public DbSet<Epic> Epics => Set<Epic>();
-    public DbSet<Sprint> Sprints => Set<Sprint>();
-    public DbSet<SprintSnapshot> SprintSnapshots => Set<SprintSnapshot>();
-    public DbSet<Label> Labels => Set<Label>();
 
-    // Workflows & tasks
-    public DbSet<Workflow> Workflows => Set<Workflow>();
-    public DbSet<WorkflowStage> WorkflowStages => Set<WorkflowStage>();
-    public DbSet<WorkflowTransition> WorkflowTransitions => Set<WorkflowTransition>();
-    public DbSet<TaskType> TaskTypes => Set<TaskType>();
+    // Work
     public DbSet<WorkTask> Tasks => Set<WorkTask>();
-    public DbSet<TaskCollaborator> TaskCollaborators => Set<TaskCollaborator>();
-    public DbSet<ChecklistItem> ChecklistItems => Set<ChecklistItem>();
-    public DbSet<TaskDependency> TaskDependencies => Set<TaskDependency>();
-    public DbSet<TaskComment> TaskComments => Set<TaskComment>();
-    public DbSet<TaskAttachment> TaskAttachments => Set<TaskAttachment>();
-    public DbSet<TaskHistory> TaskHistory => Set<TaskHistory>();
-    public DbSet<TimeLog> TimeLogs => Set<TimeLog>();
-
-    // Scheduling
     public DbSet<Shoot> Shoots => Set<Shoot>();
-    public DbSet<ShootCrewAssignment> ShootCrew => Set<ShootCrewAssignment>();
-    public DbSet<Equipment> Equipment => Set<Equipment>();
-    public DbSet<EquipmentBooking> EquipmentBookings => Set<EquipmentBooking>();
-    public DbSet<EditingAssignment> EditingAssignments => Set<EditingAssignment>();
-    public DbSet<EmployeeLeave> Leave => Set<EmployeeLeave>();
-    public DbSet<CalendarEvent> CalendarEvents => Set<CalendarEvent>();
-
-    // Reviews
-    public DbSet<Deliverable> Deliverables => Set<Deliverable>();
-    public DbSet<DeliverableVersion> DeliverableVersions => Set<DeliverableVersion>();
-    public DbSet<ReviewComment> ReviewComments => Set<ReviewComment>();
-    public DbSet<Approval> Approvals => Set<Approval>();
+    public DbSet<Reminder> Reminders => Set<Reminder>();
 
     // Operations
     public DbSet<Notification> Notifications => Set<Notification>();
-    public DbSet<NotificationPreference> NotificationPreferences => Set<NotificationPreference>();
     public DbSet<DeviceRegistration> Devices => Set<DeviceRegistration>();
-    public DbSet<AutomationRule> AutomationRules => Set<AutomationRule>();
-    public DbSet<AutomationExecutionLog> AutomationLogs => Set<AutomationExecutionLog>();
     public DbSet<AuditLog> AuditLogs => Set<AuditLog>();
     public DbSet<FileAsset> Files => Set<FileAsset>();
-    public DbSet<SavedView> SavedViews => Set<SavedView>();
-    public DbSet<StageSnapshot> StageSnapshots => Set<StageSnapshot>();
 
     /// <summary>Optional reason recorded on audit rows written by the next SaveChanges (e.g. override reasons).</summary>
     public string? PendingAuditReason { get; set; }
@@ -163,7 +124,7 @@ public class AppDbContext(DbContextOptions<AppDbContext> options, ActorContext a
                 }
             }
 
-            if (entry.Entity is OrgEntity && entry.Entity is not Notification && entry.Entity is not CreoSpace.Domain.Tasks.TaskHistory)
+            if (entry.Entity is OrgEntity && entry.Entity is not Notification)
                 audits.Add(BuildAudit(entry, now));
             else if (entry.State == EntityState.Modified && _actor.OrganisationId is { } actorOrg &&
                      (entry.Entity is Organisation org && org.Id == actorOrg || entry.Entity is OrganisationSettings))
@@ -232,13 +193,13 @@ public class AppDbContext(DbContextOptions<AppDbContext> options, ActorContext a
 
     private static readonly JsonSerializerOptions JsonOptions = new() { WriteIndented = false };
 
-    /// <summary>Atomically reserve the next task number for a project.</summary>
-    public async Task<int> NextTaskNumberAsync(Guid projectId, CancellationToken ct)
+    /// <summary>Atomically reserve the next task number in this workspace (T-001, T-002 …).</summary>
+    public async Task<int> NextTaskNumberAsync(CancellationToken ct)
     {
         var orgId = CurrentOrganisationId;
         var numbers = await Database
-            .SqlQuery<int>($"""UPDATE "Projects" SET "TaskSequence" = "TaskSequence" + 1 WHERE "Id" = {projectId} AND "OrganisationId" = {orgId} RETURNING "TaskSequence" AS "Value" """)
+            .SqlQuery<int>($"""UPDATE "Organisations" SET "TaskSequence" = "TaskSequence" + 1 WHERE "Id" = {orgId} RETURNING "TaskSequence" AS "Value" """)
             .ToListAsync(ct);
-        return numbers.Count == 1 ? numbers[0] : throw new NotFoundException("Project", projectId);
+        return numbers.Count == 1 ? numbers[0] : throw new NotFoundException("Organisation", orgId);
     }
 }

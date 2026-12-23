@@ -2,6 +2,7 @@
 @inject ICreoSpaceClient Client
 @inject AppState State
 @inject RealtimeClient Realtime
+@inject IDialogService Dialogs
 @implements IDisposable
 
 <PageHeader Title="Overview" />
@@ -10,180 +11,143 @@
 {
     <div class="cs-error">@_error <button class="cs-btn ghost sm" @onclick="LoadAsync">Retry</button></div>
 }
-else if (_data is null)
+else if (_d is null)
 {
     <div class="cs-bento">
         <div class="span-12 cs-skeleton" style="height:196px"></div>
-        <div class="span-8 cs-skeleton" style="height:320px"></div>
-        <div class="span-4 cs-skeleton" style="height:320px"></div>
+        <div class="span-7 cs-skeleton" style="height:320px"></div>
+        <div class="span-5 cs-skeleton" style="height:320px"></div>
     </div>
 }
 else
 {
+    var manager = State.Can("ViewAllWork");
     <div class="cs-bento">
-        @* Hero: key numbers for this role, each tile drills down (§7). *@
         <section class="cs-hero span-12">
             <div class="cs-hero-copy">
-                <span class="cs-chip lime" style="align-self:flex-start">@Format.Enum(_data.Role)</span>
+                <span class="cs-chip lime" style="align-self:flex-start">@TierLabel</span>
                 <h2>Good @(DateTime.Now.Hour < 12 ? "morning" : DateTime.Now.Hour < 17 ? "afternoon" : "evening"), @FirstName</h2>
                 <p>@Summary</p>
             </div>
             <div class="cs-hero-tiles">
-                @foreach (var m in _data.Metrics.Take(6))
-                {
-                    <a class="cs-hero-tile" href="@(m.DrillDown ?? "javascript:void(0)")" style="@(m.DrillDown is null ? "cursor:default" : "")">
-                        <span class="l">@m.Label @if (m.DrillDown is not null) { <MudIcon Icon="@Icons.Material.Outlined.NorthEast" Style="font-size:14px" /> }</span>
-                        <span class="v">@m.Value.ToString(m.Key == "completionRate" ? "0.#" : "0")@(m.Key == "completionRate" ? "%" : "")
-                            @if (m.Key is "overdue" && m.Value > 0) { <span class="tag" style="color:#FCA5A5;font-size:.6875rem;margin-left:6px">Needs attention</span> }</span>
-                    </a>
-                }
-            </div>
-        </section>
-
-        @if (_data.Metrics.Count > 6)
-        {
-            <section class="cs-card span-12">
-                <div class="cs-stat-row">
-                    @foreach (var m in _data.Metrics.Skip(6))
-                    {
-                        <a class="cs-stat" href="@(m.DrillDown ?? "javascript:void(0)")" style="text-decoration:none;color:inherit">
-                            <div class="v">@m.Value.ToString("0.#")@(m.Key == "completionRate" ? "%" : "")</div><div class="l">@m.Label</div>
-                        </a>
-                    }
-                </div>
-            </section>
-        }
-
-        <section class="cs-card span-8">
-            <div class="cs-card-head">
-                <h3>@(State.IsCreative ? "My priorities" : "Due this week")</h3>
-                <a class="cs-btn dark sm" href="/my-tasks">View all <MudIcon Icon="@Icons.Material.Outlined.ChevronRight" Size="Size.Small" /></a>
-            </div>
-            @if (_data.FocusTasks.Count == 0) { <div class="cs-empty">Nothing due. Enjoy the calm.</div> }
-            <div class="cs-list">
-                @foreach (var t in _data.FocusTasks)
-                {
-                    <a class="cs-list-item" href="/board?task=@t.Key">
-                        <span class="cs-li-badge @(t.IsOverdue ? "" : "lime")">@(t.DueDate?.ToString("dd") ?? "–")</span>
-                        <div class="cs-li-body">
-                            <div class="cs-li-title">@t.Title</div>
-                            <div class="cs-li-sub">@t.Key · @t.ProjectName@(t.ClientName is null ? "" : $" · {t.ClientName}")</div>
-                        </div>
-                        @if (t.IsBlocked) { <span class="cs-chip danger">Blocked</span> }
-                        else if (t.IsOverdue) { <span class="cs-chip danger">Overdue</span> }
-                        <span class="cs-chip cs-hide-mobile">@t.Stage</span>
-                    </a>
-                }
-            </div>
-        </section>
-
-        <section class="cs-lime-card span-4">
-            <div style="display:flex;justify-content:space-between;align-items:center">
-                <span style="font-size:.8125rem;font-weight:500">Upcoming shoots</span>
-                <a class="cs-btn dark sm" href="/shoots">Schedule</a>
-            </div>
-            <h3>@_data.Shoots.Count(s => s.StartUtc.Date == DateTimeOffset.UtcNow.Date) today, <span class="cs-ring">@_data.Shoots.Count</span> this week</h3>
-            <div class="cs-list" style="margin-top:4px">
-                @foreach (var s in _data.Shoots.Take(4))
-                {
-                    <a class="cs-list-item" href="/shoots" style="border-color:rgba(17,17,17,.12)">
-                        <span class="cs-li-badge">@s.StartUtc.ToLocalTime().ToString("HH:mm")</span>
-                        <div class="cs-li-body"><div class="cs-li-title">@s.Title</div><div class="cs-li-sub" style="color:#3F3F3F">@s.StartUtc.ToLocalTime().ToString("ddd dd MMM") · @(s.Location ?? "Location TBC")</div></div>
-                    </a>
-                }
-                @if (_data.Shoots.Count == 0) { <div style="font-size:.8125rem;padding:12px 0">No shoots in the next 7 days.</div> }
+                @Tile("Shoots today", _d.ShootsToday, "/production", null)
+                @Tile("Shoots this week", _d.ShootsThisWeek, "/calendar", null)
+                @Tile(manager ? "Tasks due today" : "My tasks due today", _d.TasksDueToday, "/tasks", null)
+                @Tile("Overdue", _d.OverdueTasks, "/tasks", _d.OverdueTasks > 0 ? "Needs attention" : null)
+                @Tile("In editing", _d.InEditing, "/tasks?phase=post", null)
+                @Tile("Awaiting footage", _d.AwaitingData, "/production", _d.AwaitingData > 0 ? "Collect data" : null)
             </div>
         </section>
 
         <section class="cs-card span-7">
             <div class="cs-card-head">
-                <h3>@(State.IsCreative ? "My workload" : "Team workload")</h3>
-                <span class="cs-card-sub">Next 7 days · estimated hours vs capacity</span>
+                <h3>@(manager ? "Due this week" : "My work this week")</h3>
+                <a class="cs-btn dark sm" href="/tasks">Tasks board <MudIcon Icon="@Icons.Material.Outlined.ChevronRight" Size="Size.Small" /></a>
             </div>
-            @if (_data.Workload.Count == 0) { <div class="cs-empty">No active members.</div> }
+            @if (_d.DueSoon.Count == 0) { <div class="cs-empty">Nothing due this week.</div> }
             <div class="cs-list">
-                @foreach (var w in _data.Workload)
+                @foreach (var t in _d.DueSoon)
                 {
-                    <div class="cs-list-item">
-                        <span class="cs-avatar sm">@Format.Initials(w.DisplayName)</span>
+                    var overdue = t.DueDate < _d.Today;
+                    <a class="cs-list-item" href="/tasks?task=@t.Id">
+                        <span class="cs-li-badge @(overdue ? "" : "lime")" style="@(overdue ? "background:#FEF2F2;color:var(--cs-danger)" : "")">@(t.DueDate?.ToString("dd") ?? "–")</span>
                         <div class="cs-li-body">
-                            <div style="display:flex;justify-content:space-between;gap:8px">
-                                <span class="cs-li-title">@w.DisplayName</span>
-                                <span class="cs-card-sub">@w.CommittedHours.ToString("0.#") / @w.CapacityHours.ToString("0.#") h</span>
-                            </div>
-                            <div class="cs-bar @(w.State == "Overloaded" ? "over" : w.State == "PartiallyOccupied" ? "" : "lime")" style="margin-top:6px">
-                                <span style="width:@Math.Min(100, w.UtilisationPercent).ToString(CultureInfo.InvariantCulture)%"></span>
-                            </div>
+                            <div class="cs-li-title">@t.Title</div>
+                            <div class="cs-li-sub">@t.Key@(t.ClientName is null ? "" : $" · {t.ClientName}")@(manager && t.AssigneeName is { } a ? $" · {a}" : "")</div>
                         </div>
-                        <span class="cs-chip @(w.State == "Overloaded" ? "danger" : w.State == "Available" ? "ok" : "")">@Format.Enum(w.State)</span>
+                        @if (overdue) { <span class="cs-chip danger">Overdue</span> }
+                        <span class="cs-chip cs-hide-mobile"><span class="cs-swatch @Work.CssClass(t.Phase)"></span>@t.StageLabel</span>
+                    </a>
+                }
+            </div>
+        </section>
+
+        <section class="cs-lime-card span-5" style="display:flex;flex-direction:column;gap:12px">
+            <div class="cs-card-head">
+                <h3>Upcoming shoots</h3>
+                @if (State.Can("ManageShoots")) { <button class="cs-btn dark sm" @onclick="ScheduleAsync">Schedule</button> }
+            </div>
+            @if (_d.UpcomingShoots.Count == 0) { <div style="font-size:.8125rem">No shoots scheduled.</div> }
+            @foreach (var s in _d.UpcomingShoots)
+            {
+                <a href="/production?shoot=@s.Id" style="display:flex;gap:12px;text-decoration:none;color:inherit;align-items:center">
+                    <span class="cs-shoot-date" style="width:52px;padding:6px 0"><span>@s.Date.ToString("MMM")</span><b style="font-size:1.05rem">@s.Date.Day</b></span>
+                    <span style="min-width:0">
+                        <b style="font-weight:500;font-size:.8125rem;display:block">@s.Title</b>
+                        <span style="font-size:.6875rem;opacity:.75">@Work.Time(s.StartTime)@(s.ClientName is { } c ? $" · {c}" : "")@(s.CinematographerName is { } m ? $" · {m}" : "")@(s.Location is { } l ? $" · {l}" : "")</span>
+                    </span>
+                </a>
+            }
+        </section>
+
+        <section class="cs-card @(State.Can("ManageReminders") ? "span-7" : "span-12")">
+            <div class="cs-card-head"><h3>Boards at a glance</h3></div>
+            @foreach (var phase in new[] { TaskPhase.Production, TaskPhase.PostProduction })
+            {
+                var stages = _d.Stages.Where(s => s.Phase == phase).ToList();
+                var max = Math.Max(1, stages.Max(s => s.Count));
+                <a href="@(phase == TaskPhase.Production ? "/tasks" : "/tasks?phase=post")" style="text-decoration:none;color:inherit;display:block;margin-bottom:14px">
+                    <div class="cs-card-sub" style="margin-bottom:6px"><span class="cs-swatch @Work.CssClass(phase)" style="margin-right:6px"></span>@Work.Label(phase)</div>
+                    <div style="display:grid;grid-template-columns:repeat(@stages.Count,minmax(0,1fr));gap:8px">
+                        @foreach (var s in stages)
+                        {
+                            <div class="@Work.CssClass(phase)">
+                                <div style="height:6px;border-radius:6px;background:var(--cat-soft);overflow:hidden"><div style="height:100%;width:@(s.Count * 100 / max)%;background:var(--cat)"></div></div>
+                                <div style="display:flex;justify-content:space-between;font-size:.6875rem;margin-top:4px"><span class="cs-card-sub">@s.Label</span><b style="font-weight:500">@s.Count</b></div>
+                            </div>
+                        }
+                    </div>
+                </a>
+            }
+        </section>
+
+        @if (State.Can("ManageReminders"))
+        {
+            <section class="cs-card span-5">
+                <div class="cs-card-head">
+                    <h3>My reminders today</h3>
+                    <a class="cs-btn ghost sm" href="/calendar">Calendar</a>
+                </div>
+                @if (_d.RemindersToday.Count == 0) { <div class="cs-empty">No reminders today.</div> }
+                @foreach (var r in _d.RemindersToday)
+                {
+                    <div class="cs-day-item cat-mgr @(r.IsDone ? "done" : "")">
+                        <span class="when">@(r.Time is { } t ? Work.Time(t) : "Today")</span>
+                        <span class="what"><b>@r.Title</b></span>
                     </div>
                 }
-            </div>
-        </section>
-
-        <section class="cs-card span-5">
-            @if (_data.Monthly.Count > 0)
-            {
-                <div class="cs-card-head"><h3>Monthly production</h3>
-                    <div class="cs-legend"><span><i style="background:#D4FF00"></i>Shoots</span><span><i style="background:#111"></i>Tasks</span><span><i style="background:#E2E2E2"></i>Approved</span></div>
-                </div>
-                var max = Math.Max(1, _data.Monthly.Max(m => m.ShootsCompleted + m.TasksCompleted + m.DeliverablesApproved));
-                @if (_data.Monthly.All(m => m.ShootsCompleted + m.TasksCompleted + m.DeliverablesApproved == 0))
-                {
-                    <div class="cs-empty">Completed shoots, tasks and approvals will chart here month by month.</div>
-                }
-                else
-                {
-                <div class="cs-chart" role="img" aria-label="Completed shoots, tasks and approvals per month">
-                    @foreach (var m in _data.Monthly)
-                    {
-                        <div class="cs-chart-col" title="@m.Month: @m.ShootsCompleted shoots, @m.TasksCompleted tasks, @m.DeliverablesApproved approvals">
-                            <div class="seg c" style="height:@Pct(m.DeliverablesApproved, max)"></div>
-                            <div class="seg b" style="height:@Pct(m.TasksCompleted, max)"></div>
-                            <div class="seg a" style="height:@Pct(m.ShootsCompleted, max)"></div>
-                            <div class="x">@m.Month</div>
-                        </div>
-                    }
-                </div>
-                }
-            }
-            else
-            {
-                <div class="cs-card-head"><h3>Recent activity</h3></div>
-                <ActivityList Items="_data.Activity.Take(6)" />
-            }
-        </section>
-
-        @if (_data.Monthly.Count > 0)
-        {
-            <section class="cs-card span-12">
-                <div class="cs-card-head"><h3>Recent team activity</h3></div>
-                <ActivityList Items="_data.Activity.Take(6)" />
             </section>
         }
     </div>
 }
 
 @code {
-    private IDashboard_Dashboard? _data;
+    private IDashboard_Dashboard? _d;
     private string? _error;
+    private System.Threading.Timer? _debounce;
 
-    private string FirstName => (State.Me?.Member.DisplayName ?? "").Split(' ')[0];
+    private string FirstName => (State.Me?.Member.DisplayName ?? "").Split(' ', StringSplitOptions.RemoveEmptyEntries).FirstOrDefault() ?? "";
+    private string TierLabel => State.Me?.Member.Tier switch { AccountTier.Owner => "Tier 1 · Owner", AccountTier.Manager => "Tier 2 · Manager", _ => "Tier 3 · Team" };
 
-    private string Summary
+    private string Summary => _d is null ? "" :
+        $"{Plural(_d.ShootsToday, "shoot")} today, {Plural(_d.TasksDueToday, "task")} due" +
+        (_d.OverdueTasks > 0 ? $" and {_d.OverdueTasks} overdue." : ".") +
+        (State.Can("ViewAllWork") ? $" {Plural(_d.ActiveClients, "active client")}." : " These are the things assigned to you.");
+
+    private static string Plural(int n, string word) => $"{n} {word}{(n == 1 ? "" : "s")}";
+
+    private RenderFragment Tile(string label, int value, string href, string? tag) => __builder =>
     {
-        get
-        {
-            var overdue = _data?.Metrics.FirstOrDefault(m => m.Key == "overdue")?.Value ?? 0;
-            var shoots = _data?.Shoots.Count(s => s.StartUtc.Date == DateTimeOffset.UtcNow.Date) ?? 0;
-            return $"{shoots} shoot{(shoots == 1 ? "" : "s")} today and {overdue:0} overdue task{(overdue == 1 ? "" : "s")}. Every number here is live from your workspace.";
-        }
-    }
+        <a class="cs-hero-tile" href="@href">
+            <span class="l">@label <MudIcon Icon="@Icons.Material.Outlined.NorthEast" Style="font-size:14px" /></span>
+            <span class="v">@value @if (tag is not null) { <span class="tag" style="color:#FCA5A5;font-size:.6875rem;margin-left:6px">@tag</span> }</span>
+        </a>
+    };
 
     protected override async Task OnInitializedAsync()
     {
-        Realtime.ScheduleChanged += Reload;
-        Realtime.Reconnected += Reload;
+        Realtime.WorkChanged += OnWorkChanged;
+        Realtime.Reconnected += OnReconnected;
         await LoadAsync();
     }
 
@@ -191,17 +155,29 @@ else
     {
         _error = null;
         var r = await Client.Dashboard.ExecuteAsync();
-        if (r.IsErrorResult()) _error = r.Errors[0].Message;
-        else _data = r.Data!.Dashboard;
+        if (r.IsErrorResult()) { _error = r.Errors[0].Message; return; }
+        _d = r.Data!.Dashboard;
+        StateHasChanged();
     }
 
-    private void Reload() => InvokeAsync(async () => { await LoadAsync(); StateHasChanged(); });
+    private async Task ScheduleAsync()
+    {
+        var d = await Dialogs.ShowAsync<ShootDialog>("Schedule a shoot");
+        if (await d.Result is { Canceled: false }) await LoadAsync();
+    }
 
-    private static string Pct(int v, int max) => (v * 85.0 / max).ToString("0.#", CultureInfo.InvariantCulture) + "%";
+    private void OnWorkChanged(WorkChangedEvent e)
+    {
+        _debounce?.Dispose();
+        _debounce = new System.Threading.Timer(_ => InvokeAsync(LoadAsync), null, 800, Timeout.Infinite);
+    }
+
+    private void OnReconnected() => InvokeAsync(LoadAsync);
 
     public void Dispose()
     {
-        Realtime.ScheduleChanged -= Reload;
-        Realtime.Reconnected -= Reload;
+        Realtime.WorkChanged -= OnWorkChanged;
+        Realtime.Reconnected -= OnReconnected;
+        _debounce?.Dispose();
     }
 }

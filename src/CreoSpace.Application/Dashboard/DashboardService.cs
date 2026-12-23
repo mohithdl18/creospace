@@ -1,143 +1,83 @@
 using CreoSpace.Application.Common;
-using CreoSpace.Application.Scheduling;
 using CreoSpace.Data;
-using CreoSpace.Domain.Clients;
 using CreoSpace.Domain.Identity;
-using CreoSpace.Domain.Projects;
-using CreoSpace.Domain.Reviews;
-using CreoSpace.Domain.Scheduling;
+using CreoSpace.Domain.Production;
 using CreoSpace.Domain.Tasks;
-using CreoSpace.Domain.Workflows;
 using Microsoft.EntityFrameworkCore;
 
 namespace CreoSpace.Application.Dashboard;
 
-public sealed record Metric(string Key, string Label, double Value, string? DrillDown);
-public sealed record DashboardTask(Guid Id, string Key, string Title, string? ProjectName, string? ClientName, DateOnly? DueDate, string Stage, Priority Priority, bool IsBlocked, bool IsOverdue);
-public sealed record DashboardShoot(Guid Id, string Code, string Title, DateTime StartUtc, DateTime EndUtc, string? Location, string? ClientName, ShootStatus Status, IReadOnlyList<string> Crew);
-public sealed record MonthlyPoint(string Month, int ShootsCompleted, int TasksCompleted, int DeliverablesApproved);
-public sealed record ActivityItem(DateTime AtUtc, string Actor, string Text, string? DeepLink);
+public sealed record StageCount(TaskPhase Phase, TaskStage Stage, string Label, int Count);
+public sealed record ShootSummary(Guid Id, string Title, DateOnly Date, TimeOnly StartTime, string? Location, string? ClientName, string? CinematographerName, bool HasData, ShootStatus Status);
+public sealed record TaskSummary(Guid Id, string Key, string Title, TaskPhase Phase, string StageLabel, DateOnly? DueDate, string? ClientName, string? AssigneeName);
+public sealed record ReminderSummary(Guid Id, string Title, TimeOnly? Time, bool IsDone);
 
 public sealed record DashboardData(
-    string Role,
-    IReadOnlyList<Metric> Metrics,
-    IReadOnlyList<DashboardTask> FocusTasks,
-    IReadOnlyList<DashboardShoot> Shoots,
-    IReadOnlyList<MemberWorkload> Workload,
-    IReadOnlyList<MonthlyPoint> Monthly,
-    IReadOnlyList<ActivityItem> Activity,
-    IReadOnlyList<Projects.ProjectProgress> ProjectHealth);
+    DateOnly Today,
+    int ShootsToday,
+    int ShootsThisWeek,
+    int TasksDueToday,
+    int OverdueTasks,
+    int InEditing,
+    int InReview,
+    int AwaitingData,
+    int ActiveClients,
+    IReadOnlyList<StageCount> Stages,
+    IReadOnlyList<ShootSummary> UpcomingShoots,
+    IReadOnlyList<TaskSummary> DueSoon,
+    IReadOnlyList<ReminderSummary> RemindersToday);
 
-/// <summary>Every number here comes from a database query; nothing is hard-coded (§7, §35).</summary>
-public sealed class DashboardService(AppDbContext db, AccessGuard guard, WorkloadService workload, Projects.ProjectService projects, TimeProvider clock)
+/// <summary>The Overview screen. Tier 3 sees the same shape, counted over their own work only.</summary>
+public sealed class DashboardService(AppDbContext db, AccessGuard guard, TimeProvider clock)
 {
     public async Task<DashboardData> GetAsync(CancellationToken ct)
     {
-        var now = clock.GetUtcNow().UtcDateTime;
-        var today = DateOnly.FromDateTime(now);
-        var dayStart = today.ToDateTime(TimeOnly.MinValue, DateTimeKind.Utc);
-        var dayEnd = dayStart.AddDays(1);
-        var weekEnd = today.AddDays(7);
-        var me = guard.MemberId;
-        var tier = guard.Tier;
-
+        var tz = await db.Organisations.Where(o => o.Id == guard.OrganisationId).Select(o => o.TimeZoneId).FirstAsync(ct);
+        var today = Today(tz, clock);
+        var weekEnd = today.AddDays(6);
         var tasks = guard.Tasks();
-        var open = tasks.Where(t => t.Stage!.Category != StageCategory.Done);
-        var metrics = new List<Metric>();
+        var shoots = guard.Shoots().Where(s => s.Status != ShootStatus.Cancelled);
 
-        if (tier == AccountTier.Creative)
-        {
-            // One round trip for all of a creative's task figures.
-            var since = now.AddDays(-30);
-            var c = await tasks.Where(t => t.AssigneeId == me).GroupBy(_ => 1).Select(g => new
-            {
-                Open = g.Count(t => t.Stage!.Category != StageCategory.Done),
-                DueToday = g.Count(t => t.Stage!.Category != StageCategory.Done && t.DueDate == today),
-                Overdue = g.Count(t => t.Stage!.Category != StageCategory.Done && t.DueDate < today),
-                Revisions = g.Count(t => t.Stage!.Category != StageCategory.Done && t.ApprovalStatus == ApprovalStatus.RevisionRequested),
-                InReview = g.Count(t => t.Stage!.Category != StageCategory.Done && t.ApprovalStatus == ApprovalStatus.PendingReview),
-                Completed = g.Count(t => t.CompletedAtUtc >= since),
-            }).FirstOrDefaultAsync(ct);
-            metrics.Add(new("myOpen", "My open tasks", c?.Open ?? 0, "/my-tasks"));
-            metrics.Add(new("dueToday", "Due today", c?.DueToday ?? 0, "/my-tasks?due=today"));
-            metrics.Add(new("overdue", "Overdue", c?.Overdue ?? 0, "/my-tasks?due=overdue"));
-            metrics.Add(new("revisions", "Pending revisions", c?.Revisions ?? 0, "/my-tasks"));
-            metrics.Add(new("inReview", "Awaiting review", c?.InReview ?? 0, "/my-tasks"));
-            metrics.Add(new("completed30", "Completed (30 days)", c?.Completed ?? 0, "/my-tasks?due=done"));
-        }
-        else
-        {
-            if (tier == AccountTier.Owner)
-                metrics.Add(new("activeClients", "Active clients", await guard.Clients().CountAsync(c => c.Status == ClientStatus.Active, ct), "/clients"));
-            metrics.Add(new("activeProjects", "Active projects", await guard.Projects().CountAsync(p => p.Status == ProjectStatus.Active, ct), "/projects"));
-            // One round trip for all task figures.
-            var tc = await tasks.GroupBy(_ => 1).Select(g => new
-            {
-                Pending = g.Count(t => t.Stage!.Category == StageCategory.ToDo || t.Stage.Category == StageCategory.Backlog),
-                InProgress = g.Count(t => t.Stage!.Category == StageCategory.InProgress),
-                Overdue = g.Count(t => t.Stage!.Category != StageCategory.Done && t.DueDate < today),
-                Unassigned = g.Count(t => t.Stage!.Category != StageCategory.Done && t.AssigneeId == null),
-                Total = g.Count(t => t.ParentTaskId == null),
-                Done = g.Count(t => t.ParentTaskId == null && t.Stage!.Category == StageCategory.Done),
-            }).FirstOrDefaultAsync(ct);
-            metrics.Add(new("pending", "Pending tasks", tc?.Pending ?? 0, "/backlog"));
-            metrics.Add(new("inProgress", "In progress", tc?.InProgress ?? 0, "/board"));
-            metrics.Add(new("overdue", "Overdue", tc?.Overdue ?? 0, "/board"));
-            metrics.Add(new("unassigned", "Needs allocation", tc?.Unassigned ?? 0, "/board"));
-            metrics.Add(new("shootsToday", "Today's shoots", await guard.Shoots().CountAsync(s => s.StartUtc < dayEnd && s.EndUtc > dayStart && s.Status != ShootStatus.Cancelled, ct), "/shoots"));
-            metrics.Add(new("editingQueue", "Editing queue", await guard.Edits().CountAsync(e => e.Status != EditingStatus.Delivered && e.Status != EditingStatus.Approved && e.Status != EditingStatus.FinalExport, ct), "/board"));
-            metrics.Add(new("pendingApprovals", "Pending approvals", await db.Deliverables.CountAsync(d => d.Status == DeliverableStatus.InReview && tasks.Any(t => t.Id == d.TaskId), ct), null));
-            metrics.Add(new("delivered30", "Deliverables approved (30d)", await db.Approvals.CountAsync(a => a.Decision == ApprovalDecision.Approved && a.DecidedAtUtc >= now.AddDays(-30), ct), null));
-            var (total, done) = (tc?.Total ?? 0, tc?.Done ?? 0);
-            metrics.Add(new("completionRate", "Completion rate %", total == 0 ? 0 : Math.Round(100.0 * done / total, 1), null));
-        }
+        var stageRows = await tasks.Where(t => t.CompletedAtUtc == null || t.CompletedAtUtc > DateTime.UtcNow.AddDays(-14))
+            .GroupBy(t => new { t.Phase, t.Stage }).Select(g => new { g.Key.Phase, g.Key.Stage, Count = g.Count() }).ToListAsync(ct);
+        var stages = TaskStages.Production.Concat(TaskStages.PostProduction)
+            .Select(s => new StageCount(TaskStages.PhaseOf(s), s, TaskStages.Label(s), stageRows.Where(r => r.Stage == s).Sum(r => r.Count)))
+            .ToList();
 
-        var focusQuery = tier == AccountTier.Creative ? open.Where(t => t.AssigneeId == me) : open.Where(t => t.DueDate != null && t.DueDate <= weekEnd);
-        var focus = await focusQuery
-            .OrderBy(t => t.DueDate == null).ThenBy(t => t.DueDate).ThenByDescending(t => t.Priority)
-            .Take(8)
-            .Select(t => new DashboardTask(t.Id, t.Key, t.Title, t.Project!.Name, t.Client!.BusinessName, t.DueDate, t.Stage!.Name, t.Priority, t.IsBlocked, t.DueDate < today))
+        var upcoming = await shoots.Where(s => s.Date >= today && s.Status == ShootStatus.Scheduled)
+            .OrderBy(s => s.Date).ThenBy(s => s.StartTime).Take(6)
+            .Select(s => new ShootSummary(s.Id, s.Title, s.Date, s.StartTime, s.Location, s.Client != null ? s.Client.BusinessName : null,
+                s.Cinematographer != null ? s.Cinematographer.DisplayName : null, s.DataReceivedAtUtc != null, s.Status))
             .ToListAsync(ct);
 
-        var shoots = await guard.Shoots()
-            .Where(s => s.EndUtc >= dayStart && s.StartUtc < dayStart.AddDays(7) && s.Status != ShootStatus.Cancelled)
-            .OrderBy(s => s.StartUtc).Take(6)
-            .Select(s => new DashboardShoot(s.Id, s.Code, s.Title, s.StartUtc, s.EndUtc, s.Location, s.Client!.BusinessName, s.Status,
-                s.Crew.Select(c => c.Member!.DisplayName).ToList()))
+        var mine = guard.Has(Permission.ViewAllWork) ? tasks : tasks.Where(t => t.AssigneeId == guard.MemberId);
+        var dueRows = await mine.Where(t => t.CompletedAtUtc == null && t.DueDate != null && t.DueDate <= weekEnd)
+            .OrderBy(t => t.DueDate).ThenBy(t => t.Key).Take(8)
+            .Select(t => new { t.Id, t.Key, t.Title, t.Phase, t.Stage, t.DueDate, Client = t.Client != null ? t.Client.BusinessName : null, Assignee = t.Assignee != null ? t.Assignee.DisplayName : null })
             .ToListAsync(ct);
 
-        var load = await workload.ForRangeAsync(today, today.AddDays(6), null, tier == AccountTier.Creative ? [me] : null, ct);
+        var reminders = await guard.Reminders().Where(r => r.Date == today && r.MemberId == guard.MemberId)
+            .OrderBy(r => r.Time).Select(r => new ReminderSummary(r.Id, r.Title, r.Time, r.IsDone)).ToListAsync(ct);
 
-        var monthly = new List<MonthlyPoint>();
-        if (tier != AccountTier.Creative)
-        {
-            var since = new DateTime(now.Year, now.Month, 1, 0, 0, 0, DateTimeKind.Utc).AddMonths(-5);
-            var shootMonths = await db.Shoots.Where(s => s.CompletedAtUtc >= since).GroupBy(s => new { s.CompletedAtUtc!.Value.Year, s.CompletedAtUtc.Value.Month })
-                .Select(g => new { g.Key.Year, g.Key.Month, Count = g.Count() }).ToListAsync(ct);
-            var taskMonths = await tasks.Where(t => t.CompletedAtUtc >= since).GroupBy(t => new { t.CompletedAtUtc!.Value.Year, t.CompletedAtUtc.Value.Month })
-                .Select(g => new { g.Key.Year, g.Key.Month, Count = g.Count() }).ToListAsync(ct);
-            var approvalMonths = await db.Approvals.Where(a => a.Decision == ApprovalDecision.Approved && a.DecidedAtUtc >= since)
-                .GroupBy(a => new { a.DecidedAtUtc.Year, a.DecidedAtUtc.Month }).Select(g => new { g.Key.Year, g.Key.Month, Count = g.Count() }).ToListAsync(ct);
-            for (var m = since; m <= now; m = m.AddMonths(1))
-                monthly.Add(new MonthlyPoint(m.ToString("MMM"),
-                    shootMonths.FirstOrDefault(x => x.Year == m.Year && x.Month == m.Month)?.Count ?? 0,
-                    taskMonths.FirstOrDefault(x => x.Year == m.Year && x.Month == m.Month)?.Count ?? 0,
-                    approvalMonths.FirstOrDefault(x => x.Year == m.Year && x.Month == m.Month)?.Count ?? 0));
-        }
+        return new DashboardData(
+            today,
+            await shoots.CountAsync(s => s.Date == today, ct),
+            await shoots.CountAsync(s => s.Date >= today && s.Date <= weekEnd, ct),
+            await tasks.CountAsync(t => t.CompletedAtUtc == null && t.DueDate == today, ct),
+            await tasks.CountAsync(t => t.CompletedAtUtc == null && t.DueDate < today, ct),
+            await tasks.CountAsync(t => t.Stage == TaskStage.Editing, ct),
+            await tasks.CountAsync(t => t.Stage == TaskStage.Review, ct),
+            await shoots.CountAsync(s => s.Date <= today && s.DataReceivedAtUtc == null && (s.Status == ShootStatus.Shot || s.Date < today), ct),
+            guard.Has(Permission.ViewAllClients) ? await db.Clients.CountAsync(c => c.Status == Domain.Clients.ClientStatus.Active, ct) : 0,
+            stages,
+            upcoming,
+            dueRows.Select(t => new TaskSummary(t.Id, t.Key, t.Title, t.Phase, TaskStages.Label(t.Stage), t.DueDate, t.Client, t.Assignee)).ToList(),
+            reminders);
+    }
 
-        var visibleTaskIds = tasks.Select(t => t.Id);
-        var activity = await db.TaskHistory
-            .Where(h => visibleTaskIds.Contains(h.TaskId))
-            .OrderByDescending(h => h.AtUtc).Take(10)
-            .Join(db.Tasks, h => h.TaskId, t => t.Id, (h, t) => new { h, t.Key, t.Title })
-            .GroupJoin(db.Members, x => x.h.ActorMemberId, m => m.Id, (x, ms) => new { x, ms })
-            .SelectMany(x => x.ms.DefaultIfEmpty(), (x, m) => new ActivityItem(x.x.h.AtUtc, m != null ? m.DisplayName : "Automation",
-                x.x.h.Field == "Created" ? $"created {x.x.Key} · {x.x.Title}" : $"changed {x.x.h.Field.ToLower()} on {x.x.Key}", "/board?task=" + x.x.Key))
-            .ToListAsync(ct);
-
-        var activeProjectIds = await guard.Projects().Where(p => p.Status == ProjectStatus.Active).OrderBy(p => p.Deadline).Take(6).Select(p => p.Id).ToListAsync(ct);
-        var health = await projects.ProgressAsync(activeProjectIds, ct);
-
-        return new DashboardData(tier.ToString(), metrics, focus, shoots, load.Take(8).ToList(), monthly, activity, health);
+    public static DateOnly Today(string timeZoneId, TimeProvider clock)
+    {
+        var tz = TimeZoneInfo.TryFindSystemTimeZoneById(timeZoneId, out var found) ? found : TimeZoneInfo.Utc;
+        return DateOnly.FromDateTime(TimeZoneInfo.ConvertTime(clock.GetUtcNow(), tz).DateTime);
     }
 }

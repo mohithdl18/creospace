@@ -52,7 +52,7 @@ public static class FileEndpoints
     {
         var group = app.MapGroup("/api/files").RequireAuthorization();
 
-        // Multipart upload: file + optional taskId / projectId / clientId / category / previousVersionId.
+        // Multipart upload of a client asset: file + clientId + optional category ("Logo", "Brand guidelines" …).
         group.MapPost("/", async (HttpRequest request, AppDbContext db, FileService files, AccessGuard guard, IFileStorage storage, IOptions<StorageOptions> opts, CancellationToken ct) =>
         {
             if (!request.HasFormContentType) throw new ValidationException("Expected multipart/form-data.");
@@ -60,9 +60,8 @@ public static class FileEndpoints
             var upload = form.Files.FirstOrDefault() ?? throw new ValidationException("No file was uploaded.");
             var ext = Path.GetExtension(upload.FileName).ToLowerInvariant();
             if (!opts.Value.AllowedExtensions.Contains(ext)) throw new ValidationException($"Files of type '{ext}' are not allowed.");
-
-            static Guid? G(string? v) => Guid.TryParse(v, out var g) ? g : null;
-            var scope = await files.ResolveScopeAsync(new FileScope(G(form["clientId"]), G(form["projectId"]), G(form["taskId"])), ct);
+            if (!Guid.TryParse(form["clientId"], out var clientId)) throw new ValidationException("Choose the client this file belongs to.");
+            await files.EnsureCanAddAsync(clientId, ct);
 
             await using var stream = upload.OpenReadStream();
             var (key, size, hash) = await storage.SaveAsync(guard.OrganisationId, ext, stream, opts.Value.MaxUploadBytes, ct);
@@ -73,17 +72,13 @@ public static class FileEndpoints
                 SizeBytes = size,
                 Storage = StorageKind.Local,
                 Location = key,
-                Category = form["category"].FirstOrDefault(),
-                ClientId = scope.ClientId,
-                ProjectId = scope.ProjectId,
-                TaskId = scope.TaskId,
+                Category = form["category"].FirstOrDefault() is { Length: > 0 } cat ? cat.Trim() : null,
+                ClientId = clientId,
                 Sha256 = hash,
             };
-            await files.ApplyVersioningAsync(asset, G(form["previousVersionId"]), ct);
             db.Files.Add(asset);
-            if (scope.TaskId is { } attachTo) db.TaskAttachments.Add(new Domain.Tasks.TaskAttachment { TaskId = attachTo, FileAssetId = asset.Id });
             await db.SaveChangesAsync(ct);
-            return Results.Ok(new { asset.Id, asset.FileName, asset.SizeBytes, asset.VersionNumber });
+            return Results.Ok(new { asset.Id, asset.FileName, asset.SizeBytes });
         }).DisableAntiforgery();
 
         // Direct download for API clients that can send the bearer header.

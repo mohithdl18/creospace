@@ -18,24 +18,16 @@ public class Organisation : Entity, IAuditable, ISoftDeletable
     public DateTime? DeletedAtUtc { get; set; }
 
     public OrganisationSettings Settings { get; set; } = new();
+
+    /// <summary>Last task number issued (T-001, T-002 …).</summary>
+    public int TaskSequence { get; set; }
 }
 
 /// <summary>Workspace-level configuration. Stored as an owned JSON column on Organisation.</summary>
 public class OrganisationSettings
 {
-    /// <summary>Minimum gap required between two shoots for the same crew member.</summary>
-    public int ShootBufferMinutes { get; set; } = 60;
-
-    /// <summary>Block (true) or merely warn (false) when a schedule conflict is detected.</summary>
-    public bool BlockOnScheduleConflict { get; set; } = true;
-
-    /// <summary>Default daily working capacity used for workload when an employee has none set.</summary>
-    public decimal DefaultDailyCapacityHours { get; set; } = 8;
-
-    /// <summary>Utilisation above this percentage is flagged as overloaded.</summary>
-    public int OverloadThresholdPercent { get; set; } = 100;
-
-    public bool BlockOnEditorOverload { get; set; } = false;
+    /// <summary>Hour of the day (workspace time) when the daily reminders go out.</summary>
+    public int DailyReminderHour { get; set; } = 9;
 }
 
 /// <summary>
@@ -57,13 +49,6 @@ public class Member : OrgEntity
     public string? AvatarUrl { get; set; }
     public bool IsActive { get; set; } = true;
 
-    /// <summary>Days this person works. Monday–Saturday by default (common for Indian agencies).</summary>
-    public List<DayOfWeek> WorkingDays { get; set; } =
-        [DayOfWeek.Monday, DayOfWeek.Tuesday, DayOfWeek.Wednesday, DayOfWeek.Thursday, DayOfWeek.Friday, DayOfWeek.Saturday];
-
-    public TimeOnly WorkdayStart { get; set; } = new(10, 0);
-    public TimeOnly WorkdayEnd { get; set; } = new(19, 0);
-    public decimal DailyCapacityHours { get; set; } = 8;
 }
 
 public class Department : OrgEntity

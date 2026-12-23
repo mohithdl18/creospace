@@ -1,0 +1,195 @@
+@inject ICreoSpaceClient Client
+@inject AppState State
+@inject ISnackbar Snackbar
+@inject IDialogService Dialogs
+
+<MudDialog>
+    <DialogContent>
+        @if (_loading) { <div class="cs-skeleton" style="height:320px"></div> }
+        else
+        {
+            <div class="cs-form-grid">
+                @if (TaskId is null)
+                {
+                    <div class="full">
+                        <div class="cs-seg" role="group" aria-label="Board">
+                            @foreach (var p in new[] { TaskPhase.Production, TaskPhase.PostProduction })
+                            {
+                                <button type="button" class="@(_phase == p ? "active" : "")" @onclick="() => SetPhase(p)"><span class="cs-swatch @Work.CssClass(p)"></span>@Work.Label(p)</button>
+                            }
+                        </div>
+                    </div>
+                }
+                else if (_task is not null)
+                {
+                    <div class="full" style="display:flex;gap:8px;align-items:center;flex-wrap:wrap">
+                        <span class="cs-chip"><span class="cs-swatch @Work.CssClass(_phase)"></span>@Work.Label(_phase)</span>
+                        <span class="cs-chip dark">@_task.Key</span>
+                        @if (_task.Shoot is { } sh) { <a class="cs-chip" href="/production?shoot=@sh.Id"><MudIcon Icon="@Icons.Material.Outlined.Videocam" Style="font-size:14px" />Shoot · @sh.Date.ToString("d MMM")</a> }
+                        @if (_task.CompletedAtUtc is not null) { <span class="cs-chip ok">Finished</span> }
+                    </div>
+                }
+
+                <label class="cs-field full">Title *
+                    <input @bind="_title" @bind:event="oninput" maxlength="300" disabled="@(!_manage)" placeholder="e.g. Diwali reel – 9:16 edit" />
+                </label>
+                <label class="cs-field">Column
+                    <select @bind="_stage" disabled="@(!_canMove)">
+                        @foreach (var s in Work.Stages(_phase)) { <option value="@s">@Work.Label(s)</option> }
+                    </select>
+                </label>
+                <label class="cs-field">Client
+                    <select @bind="_clientId" disabled="@(!_manage)">
+                        <option value="">No client</option>
+                        @foreach (var c in _clients) { <option value="@c.Id">@c.BusinessName</option> }
+                    </select>
+                </label>
+                <label class="cs-field">Assigned to
+                    <select @bind="_assigneeId" disabled="@(!_manage)">
+                        <option value="">Unassigned</option>
+                        @foreach (var m in _members) { <option value="@m.Id">@m.DisplayName@(m.Designation is { } d ? $" · {d}" : "")</option> }
+                    </select>
+                </label>
+                <label class="cs-field">Due date<input type="date" @bind="_due" disabled="@(!_manage)" /></label>
+                <label class="cs-field">Priority
+                    <select @bind="_priority" disabled="@(!_manage)">
+                        @foreach (var p in Enum.GetValues<Priority>()) { <option value="@p">@Format.Enum(p)</option> }
+                    </select>
+                </label>
+                <label class="cs-field">Link <span class="cs-card-sub">(moodboard, footage, edit or post)</span>
+                    <input @bind="_link" disabled="@(!_canEditNotes)" placeholder="https://drive.google.com/…" />
+                </label>
+                <label class="cs-field full">Notes<textarea @bind="_description" disabled="@(!_canEditNotes)" rows="3"></textarea></label>
+                @if (_link is { Length: > 0 } && TaskId is not null)
+                {
+                    <div class="full"><a class="cs-btn ghost sm" href="@_link" target="_blank" rel="noopener"><MudIcon Icon="@Icons.Material.Outlined.OpenInNew" Size="Size.Small" />Open link</a></div>
+                }
+                @if (_error is not null) { <div class="cs-error full">@_error</div> }
+            </div>
+        }
+    </DialogContent>
+    <DialogActions>
+        @if (TaskId is not null && State.Can("ManageTasks"))
+        {
+            <button class="cs-btn ghost" style="color:var(--cs-danger);margin-right:auto" disabled="@_busy" @onclick="DeleteAsync"><MudIcon Icon="@Icons.Material.Outlined.Delete" Size="Size.Small" />Delete</button>
+        }
+        <button class="cs-btn ghost" @onclick="() => Dialog.Cancel()">@(_canEditNotes || _canMove ? "Cancel" : "Close")</button>
+        @if (_canEditNotes || _canMove)
+        {
+            <button class="cs-btn dark" disabled="@(_busy || string.IsNullOrWhiteSpace(_title))" @onclick="SaveAsync">@(TaskId is null ? "Create task" : "Save")</button>
+        }
+    </DialogActions>
+</MudDialog>
+
+@code {
+    [CascadingParameter] private IMudDialogInstance Dialog { get; set; } = default!;
+    /// <summary>Open an existing task; leave empty to create one.</summary>
+    [Parameter] public Guid? TaskId { get; set; }
+    [Parameter] public TaskPhase Phase { get; set; } = TaskPhase.Production;
+    [Parameter] public TaskStage? Stage { get; set; }
+    [Parameter] public Guid? ClientId { get; set; }
+    [Parameter] public DateOnly? DueDate { get; set; }
+
+    private ITaskById_Task? _task;
+    private IReadOnlyList<ILookups_Clients_Nodes> _clients = [];
+    private IReadOnlyList<ILookups_Members_Nodes> _members = [];
+    private TaskPhase _phase;
+    private TaskStage _stage, _originalStage;
+    private string _title = "";
+    private string? _description, _link, _error;
+    private Guid? _clientId, _assigneeId;
+    private DateTime? _due;
+    private Priority _priority = Priority.Medium;
+    private bool _loading = true, _busy;
+
+    private bool _manage => State.Can("ManageTasks");
+    private bool Mine => _task?.AssigneeId == State.Me?.Member.Id;
+    private bool _canEditNotes => _manage || (TaskId is not null && Mine);
+    private bool _canMove => _manage || (TaskId is not null && Mine);
+
+    protected override async Task OnInitializedAsync()
+    {
+        _phase = Phase;
+        _stage = _originalStage = Stage ?? Work.Stages(Phase)[0];
+        _clientId = ClientId;
+        _due = DueDate?.ToDateTime(TimeOnly.MinValue);
+
+        var lookups = await Client.Lookups.ExecuteAsync();
+        if (!lookups.IsErrorResult())
+        {
+            _clients = lookups.Data!.Clients?.Nodes ?? [];
+            _members = lookups.Data.Members?.Nodes ?? [];
+        }
+
+        if (TaskId is { } id)
+        {
+            var r = await Client.TaskById.ExecuteAsync(id);
+            if (r.IsErrorResult() || r.Data?.Task is null) { _error = r.Errors.FirstOrDefault()?.Message ?? "This task no longer exists."; _loading = false; return; }
+            _task = r.Data.Task;
+            _phase = _task.Phase;
+            _stage = _originalStage = _task.Stage;
+            _title = _task.Title;
+            _description = _task.Description;
+            _link = _task.Link;
+            _clientId = _task.ClientId;
+            _assigneeId = _task.AssigneeId;
+            _due = _task.DueDate?.ToDateTime(TimeOnly.MinValue);
+            _priority = _task.Priority;
+        }
+        _loading = false;
+    }
+
+    private void SetPhase(TaskPhase p)
+    {
+        _phase = p;
+        _stage = Work.Stages(p)[0];
+    }
+
+    private async Task SaveAsync()
+    {
+        _busy = true; _error = null;
+        try
+        {
+            var due = _due is { } d ? DateOnly.FromDateTime(d) : (DateOnly?)null;
+            if (TaskId is null)
+            {
+                var r = await Client.CreateTask.ExecuteAsync(new CreateTaskInput
+                {
+                    Title = _title.Trim(), Phase = _phase, Stage = _stage, ClientId = _clientId, AssigneeId = _assigneeId,
+                    DueDate = due, Priority = _priority, Link = _link, Description = _description,
+                });
+                if (r.IsErrorResult()) { _error = r.Errors[0].Message; return; }
+                Snackbar.Add($"Created {r.Data!.CreateTask.Key}", Severity.Success);
+            }
+            else
+            {
+                var u = await Client.UpdateTask.ExecuteAsync(TaskId.Value, new UpdateTaskInput
+                {
+                    Title = _title.Trim(), ClientId = _clientId, AssigneeId = _assigneeId, DueDate = due, Priority = _priority,
+                    Link = _link, Description = _description,
+                }, _task!.Version);
+                if (u.IsErrorResult()) { _error = u.Errors[0].Message; return; }
+                if (_stage != _originalStage)
+                {
+                    var m = await Client.MoveTask.ExecuteAsync(new MoveTaskInput { TaskId = TaskId.Value, Stage = _stage });
+                    if (m.IsErrorResult()) { _error = m.Errors[0].Message; return; }
+                }
+                Snackbar.Add("Saved", Severity.Success);
+            }
+            Dialog.Close(DialogResult.Ok(true));
+        }
+        finally { _busy = false; }
+    }
+
+    private async Task DeleteAsync()
+    {
+        var ok = await Dialogs.ShowMessageBoxAsync("Delete task?", $"{_task?.Key} · {_task?.Title} will be removed from the board.", yesText: "Delete", cancelText: "Keep");
+        if (ok != true) return;
+        _busy = true;
+        var r = await Client.DeleteTask.ExecuteAsync(TaskId!.Value);
+        _busy = false;
+        if (r.IsErrorResult()) { _error = r.Errors[0].Message; return; }
+        Snackbar.Add("Task deleted", Severity.Success);
+        Dialog.Close(DialogResult.Ok(true));
+    }
+}

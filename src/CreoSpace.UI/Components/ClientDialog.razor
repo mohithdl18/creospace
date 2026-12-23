@@ -1,0 +1,92 @@
+@inject ICreoSpaceClient Client
+@inject ISnackbar Snackbar
+
+<MudDialog>
+    <DialogContent>
+        @if (_loading) { <div class="cs-skeleton" style="height:360px"></div> }
+        else
+        {
+            <div class="cs-form-grid">
+                <label class="cs-field full">Client name *<input @bind="_f.BusinessName" @bind:event="oninput" maxlength="200" placeholder="e.g. Trisara Mysuru" /></label>
+                <label class="cs-field">Primary POC<input @bind="_f.PrimaryContactName" placeholder="Contact person" /></label>
+                <label class="cs-field">Industry<input @bind="_f.Industry" list="cs-industries" placeholder="Hospitality, F&B…" /></label>
+                <datalist id="cs-industries">@foreach (var i in Industries) { <option value="@i"></option> }</datalist>
+                <label class="cs-field">Phone<input type="tel" @bind="_f.Phone" placeholder="+91 …" /></label>
+                <label class="cs-field">Email<input type="email" @bind="_f.Email" placeholder="name@company.com" /></label>
+                <label class="cs-field full">Address<input @bind="_f.Address" /></label>
+
+                <div class="cs-form-section">Social media &amp; web</div>
+                <label class="cs-field">Instagram<input @bind="_f.Instagram" placeholder="@@handle or link" /></label>
+                <label class="cs-field">Facebook<input @bind="_f.Facebook" placeholder="page name or link" /></label>
+                <label class="cs-field">YouTube<input @bind="_f.YouTube" placeholder="@@channel or link" /></label>
+                <label class="cs-field">LinkedIn<input @bind="_f.LinkedIn" placeholder="linkedin.com/company/…" /></label>
+                <label class="cs-field">Website<input @bind="_f.Website" placeholder="example.com" /></label>
+                <label class="cs-field">Other link<input @bind="_f.OtherLink" placeholder="Google Business, Zomato…" /></label>
+
+                <div class="cs-form-section">Brand</div>
+                <label class="cs-field full">Brand guidelines link<input @bind="_f.BrandGuidelinesUrl" placeholder="Drive or Canva link" /></label>
+                <label class="cs-field full">Internal notes<textarea @bind="_f.InternalNotes" rows="2" placeholder="Only your team sees this"></textarea></label>
+                <div class="full cs-card-sub">Logo and other files: upload them on the client's page after saving.</div>
+                @if (_error is not null) { <div class="cs-error full">@_error</div> }
+            </div>
+        }
+    </DialogContent>
+    <DialogActions>
+        <button class="cs-btn ghost" @onclick="() => Dialog.Cancel()">Cancel</button>
+        <button class="cs-btn dark" disabled="@(_busy || string.IsNullOrWhiteSpace(_f.BusinessName))" @onclick="SaveAsync">@(ClientId is null ? "Add client" : "Save")</button>
+    </DialogActions>
+</MudDialog>
+
+@code {
+    private static readonly string[] Industries = ["Hospitality", "Food & beverage", "Real estate", "Fashion & lifestyle", "Healthcare", "Senior care", "Education", "Industrial", "Retail", "Beauty & wellness", "Technology"];
+
+    [CascadingParameter] private IMudDialogInstance Dialog { get; set; } = default!;
+    [Parameter] public Guid? ClientId { get; set; }
+
+    private ClientInput _f = new() { BusinessName = "" };
+    private long? _version;
+    private string? _error;
+    private bool _loading = true, _busy;
+
+    protected override async Task OnInitializedAsync()
+    {
+        if (ClientId is { } id)
+        {
+            var r = await Client.ClientDetail.ExecuteAsync(id);
+            if (r.Data?.Client is { } c)
+            {
+                _f = new ClientInput
+                {
+                    BusinessName = c.BusinessName, PrimaryContactName = c.PrimaryContactName, Phone = c.Phone, Email = c.Email, Industry = c.Industry,
+                    Address = c.Address, Website = c.Website, Instagram = c.Instagram, Facebook = c.Facebook, YouTube = c.YouTube, LinkedIn = c.LinkedIn,
+                    OtherLink = c.OtherLink, BrandGuidelinesUrl = c.BrandGuidelinesUrl, InternalNotes = c.InternalNotes, Status = c.Status,
+                };
+                _version = c.Version;
+            }
+            else _error = r.Errors.FirstOrDefault()?.Message ?? "Client not found.";
+        }
+        _loading = false;
+    }
+
+    private async Task SaveAsync()
+    {
+        _busy = true; _error = null;
+        _f.BusinessName = _f.BusinessName.Trim();
+        if (ClientId is { } id)
+        {
+            var r = await Client.UpdateClient.ExecuteAsync(id, _f, _version);
+            _busy = false;
+            if (r.IsErrorResult()) { _error = r.Errors[0].Message; return; }
+            Snackbar.Add("Client saved", Severity.Success);
+            Dialog.Close(DialogResult.Ok(id));
+        }
+        else
+        {
+            var r = await Client.CreateClient.ExecuteAsync(_f);
+            _busy = false;
+            if (r.IsErrorResult()) { _error = r.Errors[0].Message; return; }
+            Snackbar.Add($"{_f.BusinessName} added", Severity.Success);
+            Dialog.Close(DialogResult.Ok(r.Data!.CreateClient.Id));
+        }
+    }
+}

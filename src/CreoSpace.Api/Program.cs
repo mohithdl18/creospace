@@ -51,7 +51,6 @@ else
     builder.Services.AddSingleton<IPushSender, LoggingPushSender>();
 }
 builder.Services.AddSingleton<FileLinkSigner>();
-builder.Services.AddSingleton<CreoSpace.Api.Endpoints.ReportLinkSigner>();
 builder.Services.AddSingleton<PresenceTracker>();
 builder.Services.AddSingleton<IFileStorage, LocalFileStorage>();
 builder.Services.AddExceptionHandler<DomainExceptionHandler>();
@@ -170,10 +169,7 @@ builder.Services.AddSignalR(o => o.MaximumReceiveMessageSize = 64 * 1024);
 // ---- Background jobs (Quartz.NET, in-memory store; jobs are idempotent so a restart is safe)
 builder.Services.AddQuartz(q =>
 {
-    q.ScheduleJob<DeadlineSweepJob>(t => t.WithIdentity("deadline-sweep").StartNow().WithSimpleSchedule(s => s.WithIntervalInHours(1).RepeatForever()));
-    q.ScheduleJob<RecurringTaskJob>(t => t.WithIdentity("recurring-tasks").WithCronSchedule("0 30 0 * * ?"));
-    q.ScheduleJob<SprintSnapshotJob>(t => t.WithIdentity("sprint-snapshots").WithCronSchedule("0 45 23 * * ?"));
-    q.ScheduleJob<StageSnapshotJob>(t => t.WithIdentity("stage-snapshots").WithCronSchedule("0 50 23 * * ?"));
+    q.ScheduleJob<ReminderSweepJob>(t => t.WithIdentity("reminders").StartNow().WithSimpleSchedule(s => s.WithIntervalInMinutes(30).RepeatForever()));
     q.ScheduleJob<PurgeDeletedFilesJob>(t => t.WithIdentity("purge-deleted-files").WithCronSchedule("0 15 3 * * ?"));
 });
 if (config.GetValue("Jobs:Enabled", true)) builder.Services.AddQuartzHostedService(o => o.WaitForJobsToComplete = true);
@@ -237,7 +233,6 @@ app.MapHealthChecks("/health");
 app.MapGet("/", () => Results.Ok(new { name = "CREO SPACE API", status = "ok" }));
 app.MapAuthEndpoints(config);
 app.MapFileEndpoints();
-app.MapReportEndpoints();
 app.MapInvitePage();
 app.MapAccountPages();
 app.MapAppUpdates();

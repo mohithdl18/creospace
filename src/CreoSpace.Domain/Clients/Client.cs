@@ -16,7 +16,6 @@ public class Client : OrgEntity
     /// <summary>Human-readable code, e.g. CL-007, unique per organisation.</summary>
     public required string Code { get; set; }
     public required string BusinessName { get; set; }
-    public string? LogoUrl { get; set; }
     public string? Industry { get; set; }
     public string? Category { get; set; }
     public string? PrimaryContactName { get; set; }
@@ -27,16 +26,17 @@ public class Client : OrgEntity
     public string? InternalNotes { get; set; }
     public ClientStatus Status { get; set; } = ClientStatus.Active;
 
+    // Social media and web
+    public string? Website { get; set; }
+    public string? Instagram { get; set; }
+    public string? Facebook { get; set; }
+    public string? YouTube { get; set; }
+    public string? LinkedIn { get; set; }
+    public string? OtherLink { get; set; }
+
+    /// <summary>The uploaded logo (a file in this client's assets).</summary>
+    public Guid? LogoFileId { get; set; }
+
     public Guid? AccountManagerId { get; set; }
     public Member? AccountManager { get; set; }
-
-    public List<ClientTeamMember> Team { get; set; } = [];
-}
-
-/// <summary>Assigned creative team for a client; also used for client-level access by Tier 3.</summary>
-public class ClientTeamMember : OrgEntity
-{
-    public Guid ClientId { get; set; }
-    public Guid MemberId { get; set; }
-    public Member? Member { get; set; }
 }

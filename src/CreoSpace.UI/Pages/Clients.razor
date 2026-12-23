@@ -1,86 +1,64 @@
 @page "/clients"
 @inject ICreoSpaceClient Client
 @inject AppState State
-@inject ISnackbar Snackbar
 @inject IDialogService Dialogs
 @inject NavigationManager Nav
+@inject FileUploader Files
 
-<PageHeader Title="Clients" />
+<PageHeader Title="Clients" Crumb="@(_clients is null ? "" : $"{_clients.Count} {(_archived ? "archived" : "active")}")" />
 
-<div style="display:flex;gap:10px;flex-wrap:wrap;align-items:center;margin-bottom:14px">
-    <label class="cs-search" style="height:40px">
+<div class="cs-toolbar">
+    <label class="cs-search" style="width:260px;height:40px">
         <MudIcon Icon="@Icons.Material.Outlined.Search" Size="Size.Small" />
-        <input placeholder="Search clients" @bind="_search" @bind:event="oninput" @bind:after="LoadAsync" aria-label="Search clients" />
+        <input placeholder="Search name, POC or industry" @bind="_search" @bind:event="oninput" @bind:after="SearchChanged" aria-label="Search clients" />
     </label>
+    <div class="cs-seg" role="group" aria-label="Show">
+        <button class="@(!_archived ? "active" : "")" @onclick="() => ShowArchivedAsync(false)">Active</button>
+        <button class="@(_archived ? "active" : "")" @onclick="() => ShowArchivedAsync(true)">Archived</button>
+    </div>
     <div class="cs-topbar-spacer"></div>
-    @if (_total is { } total) { <span class="cs-card-sub">@total clients</span> }
     @if (State.Can("ManageClients"))
     {
-        <button class="cs-btn dark" @onclick="() => _adding = !_adding"><MudIcon Icon="@Icons.Material.Filled.Add" Size="Size.Small" />New client</button>
+        <button class="cs-btn dark" @onclick="NewAsync"><MudIcon Icon="@Icons.Material.Filled.Add" Size="Size.Small" />New client</button>
     }
 </div>
 
-@if (_adding)
+@if (_error is not null)
 {
-    <div class="cs-card" style="margin-bottom:16px">
-        <div class="cs-card-head"><h3>New client</h3></div>
-        <div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(220px,1fr));gap:12px">
-            <label class="cs-field">Business name *<input @bind="_new.BusinessName" @bind:event="oninput" maxlength="200" /></label>
-            <label class="cs-field">Industry<input @bind="_new.Industry" /></label>
-            <label class="cs-field">Primary contact<input @bind="_new.PrimaryContactName" /></label>
-            <label class="cs-field">Email<input type="email" @bind="_new.Email" /></label>
-            <label class="cs-field">Phone<input type="tel" @bind="_new.Phone" /></label>
-            <label class="cs-field">Brand guidelines link<input type="url" @bind="_new.BrandGuidelinesUrl" /></label>
-        </div>
-        <label class="cs-field" style="margin-top:12px">Internal notes<textarea @bind="_new.InternalNotes"></textarea></label>
-        @if (State.Can("CreateProjects"))
-        {
-            <label class="cs-switch" style="margin-top:12px"><input type="checkbox" @bind="_withProject" /> Also create a project for this client, so you can add tasks and shoots right away</label>
-        }
-        @if (_formError is not null) { <div class="cs-error" style="margin-top:12px">@_formError</div> }
-        <div style="display:flex;gap:8px;justify-content:flex-end;margin-top:14px">
-            <button class="cs-btn ghost" @onclick="() => _adding = false">Cancel</button>
-            <button class="cs-btn dark" disabled="@(_saving || string.IsNullOrWhiteSpace(_new.BusinessName))" @onclick="CreateAsync">Save client</button>
-        </div>
-    </div>
+    <div class="cs-error">@_error <button class="cs-btn ghost sm" @onclick="LoadAsync">Retry</button></div>
 }
-
-@if (_error is not null) { <div class="cs-error">@_error <button class="cs-btn ghost sm" @onclick="LoadAsync">Retry</button></div> }
-else if (_clients is null) { <div class="cs-skeleton" style="height:320px"></div> }
-else if (_clients.Count == 0) { <div class="cs-card"><div class="cs-empty">No clients @(string.IsNullOrWhiteSpace(_search) ? "yet" : "match your search").</div></div> }
+else if (_clients is null)
+{
+    <div class="cs-client-grid">@for (var i = 0; i < 6; i++) { <div class="cs-card cs-skeleton" style="height:170px"></div> }</div>
+}
+else if (_clients.Count == 0)
+{
+    <div class="cs-card"><div class="cs-empty">@(_search.Length > 0 ? "No clients match that search." : _archived ? "No archived clients." : "No clients yet. Add your first one.")</div></div>
+}
 else
 {
-    <div class="cs-bento">
+    <div class="cs-client-grid">
         @foreach (var c in _clients)
         {
-            <div class="cs-card span-4">
+            <div class="cs-card cs-client-card" role="button" tabindex="0" @onclick="@(() => Nav.NavigateTo($"/clients/{c.Id}"))"
+                 @onkeydown="@(e => { if (e.Key is "Enter" or " ") Nav.NavigateTo($"/clients/{c.Id}"); })">
                 <div style="display:flex;gap:12px;align-items:center">
-                    <span class="cs-li-badge @(c.Status == ClientStatus.Active ? "lime" : "")">@Format.Initials(c.BusinessName)</span>
-                    <div class="cs-li-body">
-                        <div class="cs-li-title" style="font-size:.9375rem">@c.BusinessName</div>
-                        <div class="cs-li-sub">@c.Code@(c.Industry is null ? "" : $" · {c.Industry}")</div>
+                    <span class="cs-client-logo">@if (c.LogoUrl is { } logo) { <img src="@Files.Absolute(logo)" alt="" /> } else { @Format.Initials(c.BusinessName) }</span>
+                    <div style="min-width:0">
+                        <div style="font-weight:500;white-space:nowrap;overflow:hidden;text-overflow:ellipsis">@c.BusinessName</div>
+                        <div class="cs-card-sub">@c.Code@(c.Industry is { } i ? $" · {i}" : "")</div>
                     </div>
-                    <span class="cs-chip @(c.Status == ClientStatus.Active ? "ok" : "")">@Format.Enum(c.Status)</span>
                 </div>
-                <div class="cs-stat-row" style="margin-top:16px">
-                    <div class="cs-stat"><div class="l">Contact</div><div style="font-size:.8125rem">@(c.PrimaryContactName ?? "—")</div></div>
-                    <div class="cs-stat"><div class="l">Account manager</div><div style="font-size:.8125rem">@(c.AccountManager?.DisplayName ?? "—")</div></div>
-                </div>
-                @if (c.Email is not null || c.Phone is not null)
+                @if (c.PrimaryContactName is not null || c.Phone is not null || c.Email is not null)
                 {
-                    <div class="cs-card-sub" style="margin-top:10px">@c.Email @(c.Phone is null ? "" : $" · {c.Phone}")</div>
+                    <div class="cs-card-sub" style="display:flex;flex-direction:column;gap:2px">
+                        @if (c.PrimaryContactName is { } poc) { <span><MudIcon Icon="@Icons.Material.Outlined.Person" Style="font-size:13px;vertical-align:-2px" /> @poc</span> }
+                        @if (c.Phone is { } ph) { <span><MudIcon Icon="@Icons.Material.Outlined.Phone" Style="font-size:13px;vertical-align:-2px" /> @ph</span> }
+                        @if (c.Email is { } em) { <span><MudIcon Icon="@Icons.Material.Outlined.Email" Style="font-size:13px;vertical-align:-2px" /> @em</span> }
+                    </div>
                 }
-                <div class="cs-card-actions">
-                    <span class="cs-card-sub">@ProjectLabel(c.Id)</span>
-                    <div class="cs-topbar-spacer"></div>
-                    @if (State.Can("CreateProjects"))
-                    {
-                        <button class="cs-btn ghost sm" @onclick="@(() => Nav.NavigateTo($"/projects?client={c.Id}"))"><MudIcon Icon="@Icons.Material.Filled.Add" Size="Size.Small" />Project</button>
-                    }
-                    @if (State.Can("CreateTasks"))
-                    {
-                        <button class="cs-btn dark sm" @onclick="() => NewTaskAsync(c.Id)"><MudIcon Icon="@Icons.Material.Filled.Add" Size="Size.Small" />Task</button>
-                    }
+                <div class="cs-socials" @onclick:stopPropagation="true">
+                    @foreach (var (label, url) in Socials(c)) { <a href="@url" target="_blank" rel="noopener">@label</a> }
                 </div>
             </div>
         }
@@ -88,58 +66,54 @@ else
 }
 
 @code {
-    private IReadOnlyList<IClients_Clients_Nodes>? _clients;
-    private int? _total;
-    private string? _search, _error, _formError;
-    private bool _adding, _saving, _withProject = true;
-    private Dictionary<Guid, int> _projectCounts = [];
-    private ClientInput _new = NewInput();
+    private List<IClientList_Clients_Nodes>? _clients;
+    private string _search = "";
+    private bool _archived;
+    private string? _error;
+    private CancellationTokenSource? _searchDelay;
 
-    private static ClientInput NewInput() => new() { BusinessName = "" };
+    public static IEnumerable<(string Label, string Url)> Socials(IClientCard c)
+    {
+        if (c.Instagram is { } ig) yield return ("Instagram", ig);
+        if (c.Facebook is { } fb) yield return ("Facebook", fb);
+        if (c.YouTube is { } yt) yield return ("YouTube", yt);
+        if (c.LinkedIn is { } li) yield return ("LinkedIn", li);
+        if (c.Website is { } w) yield return ("Website", w);
+    }
 
     protected override Task OnInitializedAsync() => LoadAsync();
 
     private async Task LoadAsync()
     {
         _error = null;
-        var r = await Client.Clients.ExecuteAsync(string.IsNullOrWhiteSpace(_search) ? null : _search.Trim());
+        var where = _archived
+            ? new ClientFilterInput { Status = new ClientStatusOperationFilterInput { Eq = ClientStatus.Archived } }
+            : new ClientFilterInput { Status = new ClientStatusOperationFilterInput { Neq = ClientStatus.Archived } };
+        var r = await Client.ClientList.ExecuteAsync(_search.Length > 0 ? _search : null, where);
         if (r.IsErrorResult()) { _error = r.Errors[0].Message; return; }
-        _clients = r.Data!.Clients?.Nodes ?? [];
-        _total = r.Data.Clients?.TotalCount;
-        _projectCounts = (r.Data.Projects?.Nodes ?? []).Where(p => p.ClientId is not null)
-            .GroupBy(p => p.ClientId!.Value).ToDictionary(g => g.Key, g => g.Count());
+        _clients = (r.Data!.Clients?.Nodes ?? []).ToList();
+        StateHasChanged();
     }
 
-    private string ProjectLabel(Guid clientId) => _projectCounts.GetValueOrDefault(clientId) switch
+    private async Task SearchChanged()
     {
-        0 => "No projects yet",
-        1 => "1 project",
-        var n => $"{n} projects",
-    };
-
-    private async Task NewTaskAsync(Guid clientId)
-    {
-        var dialog = await Dialogs.ShowAsync<CreateTaskDialog>("New task", new DialogParameters<CreateTaskDialog> { { x => x.ClientId, clientId } });
-        var result = await dialog.Result;
-        if (result is { Canceled: false }) await LoadAsync(); // a project may have been created on the way
-    }
-
-    private async Task CreateAsync()
-    {
-        _saving = true; _formError = null;
-        var r = await Client.CreateClient.ExecuteAsync(_new);
-        _saving = false;
-        if (r.IsErrorResult()) { _formError = r.Errors[0].Message; return; }
-        var created = r.Data!.CreateClient;
-        if (_withProject && State.Can("CreateProjects"))
-        {
-            var p = await Client.CreateProject.ExecuteAsync(new ProjectInput { Name = _new.BusinessName.Trim(), Key = "", ClientId = created.Id });
-            if (p.IsErrorResult()) Snackbar.Add($"Client {created.Code} created, but its project wasn't: {p.Errors[0].Message}", Severity.Warning);
-            else Snackbar.Add($"Client {created.Code} created with project {p.Data!.CreateProject.Key}", Severity.Success);
-        }
-        else Snackbar.Add($"Client {created.Code} created", Severity.Success);
-        _new = NewInput();
-        _adding = false;
+        _searchDelay?.Cancel();
+        _searchDelay = new CancellationTokenSource();
+        var token = _searchDelay.Token;
+        try { await Task.Delay(250, token); } catch (TaskCanceledException) { return; }
         await LoadAsync();
+    }
+
+    private async Task ShowArchivedAsync(bool archived)
+    {
+        _archived = archived;
+        _clients = null;
+        await LoadAsync();
+    }
+
+    private async Task NewAsync()
+    {
+        var d = await Dialogs.ShowAsync<ClientDialog>("New client", new DialogOptions { MaxWidth = MaxWidth.Medium, FullWidth = true });
+        if (await d.Result is { Canceled: false, Data: Guid id }) Nav.NavigateTo($"/clients/{id}");
     }
 }

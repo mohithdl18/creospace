@@ -16,7 +16,6 @@ namespace CreoSpace.Api.Infrastructure;
 public sealed class SignalRPublisher(IHubContext<RealtimeHub> hub) : IRealtimePublisher
 {
     public Task ToOrganisationAsync(Guid organisationId, string eventName, object payload) => hub.Clients.Group(RealtimeHub.Org(organisationId)).SendAsync(eventName, payload);
-    public Task ToProjectAsync(Guid projectId, string eventName, object payload) => hub.Clients.Group(RealtimeHub.Project(projectId)).SendAsync(eventName, payload);
     public Task ToMemberAsync(Guid memberId, string eventName, object payload) => hub.Clients.Group(RealtimeHub.Member(memberId)).SendAsync(eventName, payload);
 }
 
@@ -25,10 +24,9 @@ public sealed class SignalRPublisher(IHubContext<RealtimeHub> hub) : IRealtimePu
 /// the server confirms the caller can see that project (§18).
 /// </summary>
 [Microsoft.AspNetCore.Authorization.Authorize]
-public sealed class RealtimeHub(ActorContext actor, AppDbContext db, AccessGuard guard, PresenceTracker presence) : Hub
+public sealed class RealtimeHub(ActorContext actor, AppDbContext db, PresenceTracker presence) : Hub
 {
     public static string Org(Guid id) => $"o:{id}";
-    public static string Project(Guid id) => $"p:{id}";
     public static string Member(Guid id) => $"m:{id}";
 
     public override async Task OnConnectedAsync()
@@ -53,15 +51,6 @@ public sealed class RealtimeHub(ActorContext actor, AppDbContext db, AccessGuard
         await base.OnDisconnectedAsync(exception);
     }
 
-    public async Task<bool> JoinProject(Guid projectId)
-    {
-        ActorFromClaims.Populate(actor, Context.User);
-        if (!await guard.Projects().AnyAsync(p => p.Id == projectId)) return false;
-        await Groups.AddToGroupAsync(Context.ConnectionId, Project(projectId));
-        return true;
-    }
-
-    public Task LeaveProject(Guid projectId) => Groups.RemoveFromGroupAsync(Context.ConnectionId, Project(projectId));
 }
 
 public sealed class SmtpOptions

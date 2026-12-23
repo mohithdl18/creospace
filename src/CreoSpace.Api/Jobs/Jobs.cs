@@ -1,152 +1,122 @@
-using CreoSpace.Application.Automation;
+using CreoSpace.Application.Dashboard;
+using CreoSpace.Application.Notifications;
 using CreoSpace.Data;
-using CreoSpace.Domain.Projects;
+using CreoSpace.Domain.Identity;
+using CreoSpace.Domain.Operations;
+using CreoSpace.Domain.Production;
 using CreoSpace.Domain.Tasks;
-using CreoSpace.Domain.Workflows;
 using Microsoft.EntityFrameworkCore;
 using Quartz;
 
 namespace CreoSpace.Api.Jobs;
 
-/// <summary>Hourly: deadline reminders, overdue escalation, shoot reminders, per organisation.</summary>
+/// <summary>
+/// Every 30 minutes, per workspace (in its time zone). Everything lands on the Notifications screen (and as a phone push
+/// when push is set up). Each reminder is sent once per day at most (dedupe keys).
+/// <list type="bullet">
+/// <item>Shoot tomorrow → cinematographer, owners and managers (from the daily reminder hour, 9 am by default).</item>
+/// <item>Shoot starting within 3 hours → cinematographer.</item>
+/// <item>Shoot done but no footage handed over → cinematographer, daily.</item>
+/// <item>Task due tomorrow / today / overdue → assignee, daily (editing reminders for Post-production cards).</item>
+/// <item>Managerial reminder due today → the manager it is for (at the hour, or an hour before its time).</item>
+/// </list>
+/// </summary>
 [DisallowConcurrentExecution]
-public sealed class DeadlineSweepJob(IServiceScopeFactory scopes, ILogger<DeadlineSweepJob> log) : IJob
+public sealed class ReminderSweepJob(IServiceScopeFactory scopes, TimeProvider clock, ILogger<ReminderSweepJob> log) : IJob
 {
     public async Task Execute(IJobExecutionContext context)
     {
-        List<Guid> orgIds;
+        var ct = context.CancellationToken;
+        List<(Guid Id, string Tz, int Hour)> orgs;
         using (var scope = scopes.CreateScope())
-            orgIds = await scope.ServiceProvider.GetRequiredService<AppDbContext>().Organisations.Select(o => o.Id).ToListAsync(context.CancellationToken);
+            orgs = await LoadWorkspacesAsync(scope.ServiceProvider.GetRequiredService<AppDbContext>(), ct);
 
-        foreach (var orgId in orgIds)
+        foreach (var org in orgs)
         {
             using var scope = scopes.CreateScope();
             try
             {
-                scope.ServiceProvider.GetRequiredService<ActorContext>().SetSystem(orgId);
-                var engine = scope.ServiceProvider.GetRequiredService<AutomationEngine>();
-                await engine.RunDeadlineSweepAsync(orgId, context.CancellationToken);
-                await engine.RunRuleSweepAsync(orgId, context.CancellationToken);
+                scope.ServiceProvider.GetRequiredService<ActorContext>().SetSystem(org.Id);
+                await RunAsync(scope.ServiceProvider, org.Tz, org.Hour, ct);
             }
             catch (Exception ex)
             {
-                log.LogError(ex, "Deadline sweep failed for organisation {Org}", orgId);
+                log.LogError(ex, "Reminder sweep failed for workspace {Org}", org.Id);
             }
         }
     }
-}
 
-/// <summary>
-/// Daily: for completed recurring tasks, create the next occurrence once. Supported rules: FREQ=DAILY|WEEKLY|MONTHLY;INTERVAL=n.
-/// The successor records its origin in a label so a re-run never duplicates it.
-/// </summary>
-[DisallowConcurrentExecution]
-public sealed class RecurringTaskJob(IServiceScopeFactory scopes, ILogger<RecurringTaskJob> log) : IJob
-{
-    public async Task Execute(IJobExecutionContext context)
+    /// <summary>
+    /// Every workspace with its time zone and reminder hour. Workspaces created before December 2026 may have no
+    /// reminder hour saved; they get the 9 am default.
+    /// </summary>
+    public static async Task<List<(Guid Id, string Tz, int Hour)>> LoadWorkspacesAsync(AppDbContext db, CancellationToken ct) =>
+        (await db.Organisations.IgnoreQueryFilters().Where(o => !o.IsDeleted)
+            .Select(o => new { o.Id, o.TimeZoneId, Hour = (int?)o.Settings.DailyReminderHour }).ToListAsync(ct))
+        .Select(o => (o.Id, o.TimeZoneId, Math.Clamp(o.Hour ?? 9, 0, 23))).ToList();
+
+    private async Task RunAsync(IServiceProvider sp, string tzId, int dailyHour, CancellationToken ct)
     {
-        var ct = context.CancellationToken;
-        List<Guid> orgIds;
-        using (var scope = scopes.CreateScope())
-            orgIds = await scope.ServiceProvider.GetRequiredService<AppDbContext>().Organisations.Select(o => o.Id).ToListAsync(ct);
+        var db = sp.GetRequiredService<AppDbContext>();
+        var notify = sp.GetRequiredService<NotificationService>();
+        var tz = TimeZoneInfo.TryFindSystemTimeZoneById(tzId, out var found) ? found : TimeZoneInfo.Utc;
+        var now = TimeZoneInfo.ConvertTime(clock.GetUtcNow(), tz).DateTime;
+        var today = DateOnly.FromDateTime(now);
+        var tomorrow = today.AddDays(1);
+        var daily = now.Hour >= dailyHour;
+        var list = new List<NotifyRequest>();
+        var managers = await db.Members.Where(m => m.IsActive && m.Tier <= AccountTier.Manager).Select(m => m.Id).ToListAsync(ct);
 
-        foreach (var orgId in orgIds)
+        var shoots = await db.Shoots.Where(s => s.Status == ShootStatus.Scheduled && (s.Date == today || s.Date == tomorrow))
+            .Select(s => new { s.Id, s.Title, s.Date, s.StartTime, s.Location, s.CinematographerId, Client = s.Client != null ? s.Client.BusinessName : null })
+            .ToListAsync(ct);
+        foreach (var s in shoots)
         {
-            using var scope = scopes.CreateScope();
-            var sp = scope.ServiceProvider;
-            sp.GetRequiredService<ActorContext>().SetSystem(orgId);
-            var db = sp.GetRequiredService<AppDbContext>();
-            var tasks = sp.GetRequiredService<Application.Tasks.TaskService>();
+            var when = $"{s.Date:ddd d MMM}, {s.StartTime.ToString("h:mm tt").ToLowerInvariant()}" + (s.Location is { } l ? $" · {l}" : "") + (s.Client is { } c ? $" · {c}" : "");
+            if (s.Date == tomorrow && daily)
+            {
+                foreach (var who in managers.Append(s.CinematographerId ?? Guid.Empty).Where(g => g != Guid.Empty).Distinct())
+                    list.Add(new NotifyRequest(who, NotificationCategory.Schedule, $"Shoot tomorrow: {s.Title}", when, $"/production?shoot={s.Id}", $"shoot-tomorrow:{s.Id}:{s.Date:yyyyMMdd}"));
+            }
+            var start = s.Date.ToDateTime(s.StartTime);
+            if (s.Date == today && s.CinematographerId is { } crew && start > now && start - now <= TimeSpan.FromHours(3))
+                list.Add(new NotifyRequest(crew, NotificationCategory.Schedule, $"Shoot at {s.StartTime.ToString("h:mm tt").ToLowerInvariant()}: {s.Title}", when,
+                    $"/production?shoot={s.Id}", $"shoot-soon:{s.Id}:{s.Date:yyyyMMdd}{s.StartTime:HHmm}", IsPriority: true));
+        }
 
-            var due = await db.Tasks.Include(t => t.Project).Include(t => t.Checklist)
-                .Where(t => t.Recurrence != null && t.Stage!.Category == StageCategory.Done)
-                .ToListAsync(ct);
+        if (daily)
+        {
+            var noData = await db.Shoots.Where(s => s.Status != ShootStatus.Cancelled && s.Date < today && s.DataReceivedAtUtc == null && s.CinematographerId != null)
+                .Select(s => new { s.Id, s.Title, s.Date, Crew = s.CinematographerId!.Value }).ToListAsync(ct);
+            foreach (var s in noData)
+                list.Add(new NotifyRequest(s.Crew, NotificationCategory.Data, $"Hand over footage: {s.Title}", $"Shot on {s.Date:d MMM} · record the data in Production",
+                    $"/production?shoot={s.Id}", $"data-due:{s.Id}:{today:yyyyMMdd}"));
+
+            // Shoot cards are covered by the shoot reminders above.
+            var due = await db.Tasks.Where(t => t.CompletedAtUtc == null && t.AssigneeId != null && t.DueDate != null && t.DueDate <= tomorrow
+                                                && !(t.ShootId != null && t.Phase == TaskPhase.Production))
+                .Select(t => new { t.Id, t.Key, t.Title, t.Phase, t.Stage, Due = t.DueDate!.Value, Who = t.AssigneeId!.Value }).ToListAsync(ct);
             foreach (var t in due)
             {
-                var marker = $"recur-from:{t.Key}";
-                if (await db.Tasks.AnyAsync(x => x.Labels.Contains(marker), ct)) continue;
-                try
-                {
-                    var (start, dueDate) = Next(t.Recurrence!, t.StartDate, t.DueDate);
-                    await tasks.CreateCoreAsync(t.Project!, new Application.Tasks.CreateTaskInput(
-                        t.ProjectId, t.Title, t.Description, t.TaskTypeId, null, t.AssigneeId, t.ParentTaskId, t.EpicId, null, t.Priority,
-                        start, dueDate, t.EstimatedHours, t.StoryPoints, t.Labels.Append(marker).ToList(), t.Checklist.OrderBy(c => c.Order).Select(c => c.Text).ToList()), ct);
-                    var created = await db.Tasks.OrderByDescending(x => x.CreatedAtUtc).FirstAsync(x => x.Labels.Contains(marker), ct);
-                    created.Recurrence = t.Recurrence;
-                    t.Recurrence = null; // the chain continues from the new task
-                    await db.SaveChangesAsync(ct);
-                }
-                catch (Exception ex)
-                {
-                    log.LogError(ex, "Could not create next occurrence of {Task}", t.Key);
-                }
+                var label = t.Due < today ? "Overdue" : t.Due == today ? "Due today" : "Due tomorrow";
+                var what = t.Phase == TaskPhase.PostProduction && t.Stage is TaskStage.Assigned or TaskStage.Editing ? "Editing " + label.ToLowerInvariant() : label;
+                list.Add(new NotifyRequest(t.Who, NotificationCategory.Deadline, $"{what}: {t.Title}", $"{t.Key} · {TaskStages.Label(t.Stage)} · due {t.Due:d MMM}",
+                    $"/tasks?task={t.Id}", $"due:{t.Id}:{today:yyyyMMdd}", IsPriority: t.Due < today));
             }
         }
-    }
 
-    public static (DateOnly? Start, DateOnly? Due) Next(string rule, DateOnly? start, DateOnly? due)
-    {
-        var parts = rule.Split(';', StringSplitOptions.RemoveEmptyEntries).Select(p => p.Split('=')).Where(p => p.Length == 2)
-            .ToDictionary(p => p[0].Trim().ToUpperInvariant(), p => p[1].Trim().ToUpperInvariant());
-        var interval = parts.TryGetValue("INTERVAL", out var i) && int.TryParse(i, out var n) && n > 0 ? n : 1;
-        Func<DateOnly, DateOnly> step = parts.GetValueOrDefault("FREQ") switch
+        var reminders = await db.Reminders.Where(r => !r.IsDone && r.Date == today)
+            .Select(r => new { r.Id, r.Title, r.Time, r.Notes, r.MemberId }).ToListAsync(ct);
+        foreach (var r in reminders)
         {
-            "DAILY" => d => d.AddDays(interval),
-            "WEEKLY" => d => d.AddDays(7 * interval),
-            "MONTHLY" => d => d.AddMonths(interval),
-            _ => throw new FormatException($"Unsupported recurrence '{rule}'."),
-        };
-        return (start is { } s ? step(s) : null, due is { } d ? step(d) : null);
-    }
-}
-
-/// <summary>Nightly burndown snapshot for every active sprint.</summary>
-[DisallowConcurrentExecution]
-public sealed class SprintSnapshotJob(IServiceScopeFactory scopes, ILogger<SprintSnapshotJob> log) : IJob
-{
-    public async Task Execute(IJobExecutionContext context)
-    {
-        var ct = context.CancellationToken;
-        List<Guid> orgIds;
-        using (var scope = scopes.CreateScope())
-            orgIds = await scope.ServiceProvider.GetRequiredService<AppDbContext>().Organisations.Select(o => o.Id).ToListAsync(ct);
-
-        foreach (var orgId in orgIds)
-        {
-            using var scope = scopes.CreateScope();
-            var sp = scope.ServiceProvider;
-            sp.GetRequiredService<ActorContext>().SetSystem(orgId);
-            var db = sp.GetRequiredService<AppDbContext>();
-            var sprints = sp.GetRequiredService<Application.Projects.SprintService>();
-            foreach (var sprint in await db.Sprints.Where(s => s.State == SprintState.Active).ToListAsync(ct))
-            {
-                try { await sprints.SnapshotAsync(sprint, ct); }
-                catch (Exception ex) { log.LogError(ex, "Snapshot failed for sprint {Sprint}", sprint.Id); }
-            }
+            var dueNow = r.Time is { } t ? now >= today.ToDateTime(t).AddHours(-1) : daily;
+            if (dueNow)
+                list.Add(new NotifyRequest(r.MemberId, NotificationCategory.Reminder, $"Reminder: {r.Title}",
+                    (r.Time is { } tm ? tm.ToString("h:mm tt").ToLowerInvariant() : "Today") + (r.Notes is { } n ? $" · {n}" : ""),
+                    $"/calendar?date={today:yyyy-MM-dd}", $"reminder:{r.Id}:{today:yyyyMMdd}"));
         }
-    }
-}
 
-/// <summary>Nightly open-task counts per stage, for the cumulative flow diagram.</summary>
-[DisallowConcurrentExecution]
-public sealed class StageSnapshotJob(IServiceScopeFactory scopes, ILogger<StageSnapshotJob> log) : IJob
-{
-    public async Task Execute(IJobExecutionContext context)
-    {
-        var ct = context.CancellationToken;
-        List<Guid> orgIds;
-        using (var scope = scopes.CreateScope())
-            orgIds = await scope.ServiceProvider.GetRequiredService<AppDbContext>().Organisations.Select(o => o.Id).ToListAsync(ct);
-        foreach (var orgId in orgIds)
-        {
-            using var scope = scopes.CreateScope();
-            try
-            {
-                scope.ServiceProvider.GetRequiredService<ActorContext>().SetSystem(orgId);
-                await scope.ServiceProvider.GetRequiredService<Application.Reports.ReportService>().SnapshotStagesAsync(ct);
-            }
-            catch (Exception ex) { log.LogError(ex, "Stage snapshot failed for organisation {Org}", orgId); }
-        }
+        if (list.Count > 0) await notify.NotifyAsync(list, ct);
     }
 }
 
