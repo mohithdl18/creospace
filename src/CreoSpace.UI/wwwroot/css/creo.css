@@ -496,3 +496,165 @@ button.cs-chip.off { opacity: .4; }
 .cs-rail:not(.expanded) .cs-nav-badge { position: absolute; margin: -18px 0 0 18px; min-width: 16px; height: 16px; font-size: .55rem; }
 .cs-nav-item { position: relative; }
 @media (max-width: 1100px) { .cs-rail.expanded .cs-nav-badge { position: absolute; margin: -18px 0 0 18px; min-width: 16px; height: 16px; font-size: .55rem; } }
+
+/* ---- Priority P1 (red) → P4 (green) */
+.prio-p1 { --prio: #DC2626; --prio-bg: #FEE2E2; }
+.prio-p2 { --prio: #EA580C; --prio-bg: #FFEDD5; }
+.prio-p3 { --prio: #CA8A04; --prio-bg: #FEF9C3; }
+.prio-p4 { --prio: #16A34A; --prio-bg: #DCFCE7; }
+.cs-prio-tag { display: inline-flex; align-items: center; justify-content: center; min-width: 26px; height: 18px; padding: 0 6px; border-radius: 6px;
+  font-size: .6875rem; font-weight: 700; letter-spacing: .02em; color: var(--prio); background: var(--prio-bg); border: 1px solid transparent; line-height: 1; }
+.cs-prio-tag.sm { min-width: 22px; height: 16px; font-size: .625rem; vertical-align: 1px; }
+.cs-prio-legend { display: flex; gap: 4px; align-items: center; }
+.cs-task.prio-p1, .cs-task.prio-p2, .cs-task.prio-p3, .cs-task.prio-p4 { border-left: 3px solid var(--prio); }
+.cs-task.done { border-left-color: var(--cs-line, #E5E5E5); }
+.cs-task-created { font-size: .6875rem; color: var(--cs-muted); font-weight: 400; }
+.cs-task-no { font-weight: 700; color: var(--cs-muted); margin-right: 2px; font-variant-numeric: tabular-nums; }
+.cs-avatars { display: inline-flex; }
+.cs-avatars .cs-avatar.xs + .cs-avatar.xs { margin-left: -6px; }
+.cs-avatar.xs.more { background: #EDEDED; color: var(--cs-carbon); }
+
+/* Task dialog: people, links, priority */
+.cs-people { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; min-height: 44px; padding: 6px; border-radius: 14px; background: #FAFAFA; border: 1px solid var(--cs-line, #E5E5E5); }
+.cs-person-chip { display: inline-flex; align-items: center; gap: 6px; padding: 3px 4px 3px 3px; border-radius: 999px; background: #fff; border: 1px solid var(--cs-line, #E5E5E5); font-size: .8125rem; }
+.cs-person-chip .cs-avatar.xs { border: 0; }
+.cs-person-chip button { border: 0; background: transparent; cursor: pointer; font-size: 15px; line-height: 1; width: 20px; height: 20px; border-radius: 50%; color: var(--cs-muted); }
+.cs-person-chip button:hover { background: #F0F0F0; color: var(--cs-carbon); }
+.cs-add-btn { display: inline-flex; align-items: center; gap: 4px; height: 30px; padding: 0 10px; border-radius: 999px; border: 1px dashed #BDBDBD; background: #fff; cursor: pointer; font: inherit; font-size: .8125rem; color: var(--cs-carbon); }
+.cs-add-btn:hover { border-color: var(--cs-carbon); }
+.cs-person-add { height: 32px; border-radius: 999px; padding: 0 10px; font-size: .8125rem; }
+.cs-link-row { display: flex; gap: 6px; align-items: center; margin-bottom: 6px; }
+.cs-link-row input { flex: 1; }
+.cs-prio-pick { display: flex; gap: 6px; align-items: center; min-height: 44px; flex-wrap: wrap; }
+.cs-prio-pick .cs-prio-tag { height: 32px; min-width: 42px; border-radius: 10px; font-size: .8125rem; cursor: pointer; opacity: .55; }
+.cs-prio-pick .cs-prio-tag.on { opacity: 1; border-color: var(--prio); box-shadow: 0 0 0 2px var(--prio-bg); }
+.cs-prio-pick .cs-prio-tag:disabled { cursor: default; }
+
+/* ---- Shoot form: days, post date */
+.cs-days-pick { display: flex; gap: 6px; align-items: center; flex-wrap: wrap; }
+.cs-days-pick button { width: 40px; height: 36px; border-radius: 10px; border: 1px solid var(--cs-line, #E5E5E5); background: #fff; font: inherit; font-weight: 500; cursor: pointer; }
+.cs-days-pick button.on { background: var(--cs-carbon, #141414); color: #fff; border-color: var(--cs-carbon, #141414); }
+.cs-days-pick button:disabled { cursor: default; }
+.cs-days-pick .cs-card-sub { margin-left: 4px; }
+.cs-input-clear { display: flex; gap: 6px; align-items: center; }
+.cs-input-clear input { flex: 1; min-width: 0; }
+.cs-links { display: flex; flex-direction: column; align-items: flex-start; gap: 0; }
+.cs-links .cs-link-row { width: 100%; }
+.cs-person-chip .cs-person-dot { margin: 0 2px 0 6px; }
+.cs-post-date { font-size: .6875rem; color: var(--cs-muted); margin-left: 8px; }
+.cs-post-date.today { color: #7C3AED; font-weight: 600; }
+.cs-prio-legend.hidden { display: none; }
+.cs-cal-item.person .cs-person-dot { width: 6px; height: 6px; margin-left: 2px; flex: none; }
+
+.cs-glance-l { display: flex; justify-content: space-between; gap: 4px; font-size: .6875rem; margin-top: 4px; }
+.cs-glance-l b { font-weight: 500; }
+
+/* =====================================================================
+   Phones (≤ 720px). Kept last so it wins over the desktop rules above.
+   ===================================================================== */
+@media (max-width: 720px) {
+  /* Bottom bar only; no side rail. */
+  .cs-rail { display: none !important; }
+  .cs-main { gap: 12px; }
+  .cs-topbar { min-height: 52px; padding: 2px 2px 0; gap: 8px; }
+  .cs-topbar .cs-crumbs { display: none; }
+  .cs-topbar h1 { font-size: 1.375rem; }
+  .cs-topbar .cs-icon-btn, .cs-topbar .cs-avatar { width: 40px; height: 40px; }
+  .cs-main > .cs-card[role="status"] { font-size: .75rem; padding: 10px 12px !important; gap: 6px !important; }
+
+  /* Toolbars: segmented toggles full width, filters two per row, main action full width. */
+  .cs-toolbar { gap: 8px; margin-bottom: 12px; }
+  .cs-toolbar > .cs-topbar-spacer { display: none; }
+  .cs-toolbar > .cs-seg { flex: 1 1 100%; }
+  .cs-toolbar > select { flex: 1 1 calc(50% - 4px); min-width: 0; }
+  .cs-toolbar > .cs-btn.dark { flex: 1 1 auto; justify-content: center; height: 44px; }
+  .cs-toolbar > .cs-btn.ghost { flex: 1 1 auto; justify-content: center; }
+  .cs-seg { max-width: 100%; overflow-x: auto; scrollbar-width: none; -webkit-overflow-scrolling: touch; }
+  .cs-seg::-webkit-scrollbar { display: none; }
+  .cs-seg button { flex: 1 0 auto; white-space: nowrap; justify-content: center; padding: 8px 12px; }
+  .cs-legend { flex-wrap: wrap; gap: 6px 12px; }
+
+  /* Boards: one column per screen, swipe sideways. */
+  .cs-board { margin: 0 -10px; padding: 0 10px 10px; scroll-snap-type: x mandatory; scroll-padding: 10px; gap: 10px; }
+  .cs-col { flex: 0 0 86vw; max-height: none; scroll-snap-align: start; }
+  .cs-prio-legend { order: 5; }
+
+  /* Dialogs become full-screen sheets with the buttons pinned to the bottom. */
+  .mud-dialog-container { align-items: stretch !important; }
+  .mud-dialog { margin: 0 !important; width: 100vw !important; max-width: 100vw !important; height: 100dvh; max-height: 100dvh !important;
+    border-radius: 0 !important; display: flex !important; flex-direction: column; }
+  .mud-dialog .mud-dialog-title { padding: calc(12px + var(--cs-safe-top)) 16px 8px !important; }
+  .mud-dialog .mud-dialog-content { flex: 1; overflow-y: auto; overflow-x: hidden; padding: 4px 16px 16px !important; }
+  .mud-dialog .mud-dialog-actions { padding: 10px 16px calc(10px + var(--cs-safe-bottom)) !important; border-top: 1px solid var(--cs-border); background: #fff; gap: 8px; flex-wrap: wrap; }
+  .mud-dialog .mud-dialog-actions .cs-btn { height: 44px; }
+  .mud-dialog .mud-dialog-actions .cs-btn.dark { flex: 1 1 auto; justify-content: center; }
+  .cs-form-grid { grid-template-columns: 1fr; gap: 12px; }
+  .cs-form-grid > * { min-width: 0; }
+  .cs-field input, .cs-field select, .cs-field textarea { font-size: 16px; } /* stops iOS zooming into fields */
+  .cs-days-pick { gap: 5px; }
+  .cs-days-pick button { width: auto; flex: 1 1 0; min-width: 36px; height: 40px; }
+  .cs-days-pick .cs-card-sub { flex-basis: 100%; margin: 2px 0 0; }
+  .cs-prio-pick .cs-prio-tag { flex: 1 1 0; height: 40px; }
+  .cs-add-btn, .cs-person-chip { min-height: 36px; }
+  .cs-link-row .cs-icon-btn { width: 40px; height: 40px; flex: none; }
+
+  /* Production list: date + details on top, actions underneath. */
+  .cs-shoot-row { grid-template-columns: 54px minmax(0, 1fr); gap: 10px 12px; align-items: start; }
+  .cs-shoot-date { padding: 6px 0; border-radius: 14px; }
+  .cs-shoot-actions { grid-column: 1 / -1; justify-content: stretch; }
+  .cs-shoot-actions > .cs-btn { flex: 1 1 auto; justify-content: center; height: 40px; }
+
+  /* Overview: stat tiles two across; stage labels stacked so they don't collide. */
+  .cs-hero-tiles { grid-template-columns: 1fr 1fr; gap: 8px; }
+  .cs-hero-tile { min-height: 92px; padding: 12px; }
+  .cs-hero-tile .v { font-size: 1.5rem; }
+  .cs-glance-l { flex-direction: column; gap: 0; line-height: 1.25; }
+  .cs-glance-l .cs-card-sub { font-size: .625rem; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+
+  /* Calendar day list and cards breathe a little less. */
+  .cs-card { padding: 14px; border-radius: 20px; }
+  .cs-cal-split .cs-cal-cell { min-height: 54px; }
+
+  /* Notifications toasts sit above the bottom bar. */
+  .mud-snackbar-location-bottom-right, .mud-snackbar-location-bottom-center { bottom: calc(84px + var(--cs-safe-bottom)) !important; right: 10px !important; left: 10px !important; }
+  .mud-snackbar-location-bottom-right .mud-snackbar, .mud-snackbar-location-bottom-center .mud-snackbar { width: auto; min-width: 0; max-width: 100%; box-sizing: border-box; }
+
+  /* Touch: bigger tap targets in menus and the card menu. */
+  .mud-menu-item { min-height: 44px; }
+}
+@media (max-width: 720px) { .cs-legend-roles > span { flex: 1 1 calc(50% - 12px); } }
+@media (max-width: 720px) {
+  .cs-cal-cell .cs-cal-item .t { display: none; }
+  .cs-table td:has(> .cs-chip:only-child) { display: inline-block; width: auto; padding-right: 0; }
+}
+.cs-link-row input { min-width: 0; }
+.cs-input-clear input { min-width: 0; }
+@media (max-width: 720px) {
+  .mud-dialog .mud-dialog-content { min-height: 0; }
+  .mud-dialog .mud-dialog-actions { position: relative; z-index: 2; flex: none; }
+}
+
+/* ---- Colours by kind: shoots P01 dark blue · tasks T01 light blue · reminders R01 purple */
+:root { --cs-prod: #1E40AF; --cs-prod-soft: #DCE6FB; --cs-post: #0EA5E9; --cs-post-soft: #E0F4FE; --cs-mgr: #7C3AED; --cs-mgr-soft: #EEE6FD; }
+.cs-post-date.today { color: #0369A1; }
+
+/* Month grid: a coloured badge with how many of each kind fall on that day. */
+.cs-cal-counts { display: flex; flex-wrap: wrap; gap: 4px; padding: 2px 4px; }
+.cs-count { min-width: 24px; height: 22px; padding: 0 7px; border-radius: 999px; display: inline-flex; align-items: center; justify-content: center;
+  font-size: .75rem; font-weight: 700; color: #fff; background: var(--cat); font-variant-numeric: tabular-nums; line-height: 1; }
+.cs-count.cat-post { color: #08324A; }
+.cs-count.done { opacity: .45; }
+@media (max-width: 720px) {
+  .cs-cal-counts { gap: 2px; padding: 0; justify-content: center; }
+  .cs-count { min-width: 18px; height: 18px; padding: 0 4px; font-size: .625rem; }
+}
+
+/* Android: compulsory notifications screen */
+.cs-gate { position: fixed; inset: 0; z-index: 1600; background: rgba(17,17,17,.92); display: flex; align-items: center; justify-content: center;
+  padding: calc(20px + var(--cs-safe-top)) 20px calc(20px + var(--cs-safe-bottom)); }
+.cs-gate-card { background: #fff; border-radius: 28px; padding: 28px 22px; max-width: 380px; width: 100%; display: flex; flex-direction: column; gap: 12px; text-align: center; }
+.cs-gate-icon { width: 64px; height: 64px; border-radius: 20px; background: var(--cs-lime); display: flex; align-items: center; justify-content: center; margin: 0 auto 4px; }
+.cs-gate h2 { margin: 0; font-size: 1.375rem; font-weight: 500; }
+.cs-gate p { margin: 0; font-size: .875rem; color: var(--cs-muted); line-height: 1.45; }
+.cs-gate .cs-gate-hint { color: var(--cs-text); background: var(--cs-lime-soft); border-radius: 14px; padding: 10px 12px; }
+.cs-gate .cs-btn { height: 48px; justify-content: center; }

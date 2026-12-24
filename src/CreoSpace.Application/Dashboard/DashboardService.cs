@@ -8,7 +8,7 @@ using Microsoft.EntityFrameworkCore;
 namespace CreoSpace.Application.Dashboard;
 
 public sealed record StageCount(TaskPhase Phase, TaskStage Stage, string Label, int Count);
-public sealed record ShootSummary(Guid Id, string Title, DateOnly Date, TimeOnly StartTime, string? Location, string? ClientName, string? CinematographerName, bool HasData, ShootStatus Status);
+public sealed record ShootSummary(Guid Id, string Key, string Title, DateOnly Date, TimeOnly StartTime, string? Location, string? ClientName, string? CinematographerName, bool HasData, ShootStatus Status, int Days = 1);
 public sealed record TaskSummary(Guid Id, string Key, string Title, TaskPhase Phase, string StageLabel, DateOnly? DueDate, string? ClientName, string? AssigneeName);
 public sealed record ReminderSummary(Guid Id, string Title, TimeOnly? Time, bool IsDone);
 
@@ -44,16 +44,22 @@ public sealed class DashboardService(AppDbContext db, AccessGuard guard, TimePro
             .Select(s => new StageCount(TaskStages.PhaseOf(s), s, TaskStages.Label(s), stageRows.Where(r => r.Stage == s).Sum(r => r.Count)))
             .ToList();
 
-        var upcoming = await shoots.Where(s => s.Date >= today && s.Status == ShootStatus.Scheduled)
-            .OrderBy(s => s.Date).ThenBy(s => s.StartTime).Take(6)
-            .Select(s => new ShootSummary(s.Id, s.Title, s.Date, s.StartTime, s.Location, s.Client != null ? s.Client.BusinessName : null,
-                s.Cinematographer != null ? s.Cinematographer.DisplayName : null, s.DataReceivedAtUtc != null, s.Status))
-            .ToListAsync(ct);
+        var names = await db.Members.IgnoreQueryFilters().Where(m => m.OrganisationId == guard.OrganisationId)
+            .Select(m => new { m.Id, m.DisplayName }).ToDictionaryAsync(m => m.Id, m => m.DisplayName, ct);
+        string? NamesOf(List<Guid> ids) => ids.Count == 0 ? null : string.Join(", ", ids.Select(i => names.GetValueOrDefault(i, "Someone")));
 
-        var mine = guard.Has(Permission.ViewAllWork) ? tasks : tasks.Where(t => t.AssigneeId == guard.MemberId);
+        var upcomingRows = await shoots.Where(s => s.EndDate >= today && s.Status == ShootStatus.Scheduled)
+            .OrderBy(s => s.Date).ThenBy(s => s.StartTime).Take(6)
+            .Select(s => new { s.Id, s.Key, s.Title, s.Date, s.StartTime, s.Location, Client = s.Client != null ? s.Client.BusinessName : null,
+                s.CinematographerIds, HasData = s.DataReceivedAtUtc != null, s.Status, s.Days })
+            .ToListAsync(ct);
+        var upcoming = upcomingRows.Select(s => new ShootSummary(s.Id, s.Key, s.Title, s.Date, s.StartTime, s.Location, s.Client,
+            NamesOf(s.CinematographerIds), s.HasData, s.Status, s.Days)).ToList();
+
+        var mine = guard.Has(Permission.ViewAllWork) ? tasks : tasks.Where(t => t.AssigneeIds.Contains(guard.MemberId));
         var dueRows = await mine.Where(t => t.CompletedAtUtc == null && t.DueDate != null && t.DueDate <= weekEnd)
             .OrderBy(t => t.DueDate).ThenBy(t => t.Key).Take(8)
-            .Select(t => new { t.Id, t.Key, t.Title, t.Phase, t.Stage, t.DueDate, Client = t.Client != null ? t.Client.BusinessName : null, Assignee = t.Assignee != null ? t.Assignee.DisplayName : null })
+            .Select(t => new { t.Id, t.Key, t.Title, t.Phase, t.Stage, t.DueDate, Client = t.Client != null ? t.Client.BusinessName : null, t.AssigneeIds })
             .ToListAsync(ct);
 
         var reminders = await guard.Reminders().Where(r => r.Date == today && r.MemberId == guard.MemberId)
@@ -61,17 +67,18 @@ public sealed class DashboardService(AppDbContext db, AccessGuard guard, TimePro
 
         return new DashboardData(
             today,
-            await shoots.CountAsync(s => s.Date == today, ct),
-            await shoots.CountAsync(s => s.Date >= today && s.Date <= weekEnd, ct),
+            await shoots.CountAsync(s => s.Date <= today && s.EndDate >= today, ct),
+            await shoots.CountAsync(s => s.EndDate >= today && s.Date <= weekEnd, ct),
             await tasks.CountAsync(t => t.CompletedAtUtc == null && t.DueDate == today, ct),
             await tasks.CountAsync(t => t.CompletedAtUtc == null && t.DueDate < today, ct),
             await tasks.CountAsync(t => t.Stage == TaskStage.Editing, ct),
             await tasks.CountAsync(t => t.Stage == TaskStage.Review, ct),
-            await shoots.CountAsync(s => s.Date <= today && s.DataReceivedAtUtc == null && (s.Status == ShootStatus.Shot || s.Date < today), ct),
+            await shoots.CountAsync(s => s.Date <= today && s.DataReceivedAtUtc == null && (s.Status == ShootStatus.Shot || s.EndDate < today), ct),
             guard.Has(Permission.ViewAllClients) ? await db.Clients.CountAsync(c => c.Status == Domain.Clients.ClientStatus.Active, ct) : 0,
             stages,
             upcoming,
-            dueRows.Select(t => new TaskSummary(t.Id, t.Key, t.Title, t.Phase, TaskStages.Label(t.Stage), t.DueDate, t.Client, t.Assignee)).ToList(),
+            dueRows.Select(t => new TaskSummary(t.Id, t.Key, t.Title, t.Phase, TaskStages.Label(t.Stage), t.DueDate, t.Client,
+                t.AssigneeIds.Count == 0 ? null : string.Join(", ", t.AssigneeIds.Select(i => names.GetValueOrDefault(i, "Someone"))))).ToList(),
             reminders);
     }
 

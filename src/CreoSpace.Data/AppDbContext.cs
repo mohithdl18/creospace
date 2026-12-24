@@ -194,6 +194,24 @@ public class AppDbContext(DbContextOptions<AppDbContext> options, ActorContext a
     private static readonly JsonSerializerOptions JsonOptions = new() { WriteIndented = false };
 
     /// <summary>Atomically reserve the next task number in this workspace (T-001, T-002 …).</summary>
+    public async Task<int> NextReminderNumberAsync(CancellationToken ct)
+    {
+        var orgId = CurrentOrganisationId;
+        var numbers = await Database
+            .SqlQuery<int>($"""UPDATE "Organisations" SET "ReminderSequence" = "ReminderSequence" + 1 WHERE "Id" = {orgId} RETURNING "ReminderSequence" AS "Value" """)
+            .ToListAsync(ct);
+        return numbers.Count == 1 ? numbers[0] : throw new NotFoundException("Organisation", orgId);
+    }
+
+    public async Task<int> NextShootNumberAsync(CancellationToken ct)
+    {
+        var orgId = CurrentOrganisationId;
+        var numbers = await Database
+            .SqlQuery<int>($"""UPDATE "Organisations" SET "ShootSequence" = "ShootSequence" + 1 WHERE "Id" = {orgId} RETURNING "ShootSequence" AS "Value" """)
+            .ToListAsync(ct);
+        return numbers.Count == 1 ? numbers[0] : throw new NotFoundException("Organisation", orgId);
+    }
+
     public async Task<int> NextTaskNumberAsync(CancellationToken ct)
     {
         var orgId = CurrentOrganisationId;

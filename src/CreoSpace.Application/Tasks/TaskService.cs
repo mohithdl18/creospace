@@ -10,27 +10,42 @@ using Microsoft.EntityFrameworkCore;
 
 namespace CreoSpace.Application.Tasks;
 
+/// <summary>New task from the Tasks screen. These are always post-production: production cards come from shoots.</summary>
 public sealed record CreateTaskInput(
+    string Title,
+    string? Description = null,
+    Guid? ClientId = null,
+    TaskStage? Stage = null,
+    IReadOnlyList<Guid>? AssigneeIds = null,
+    DateOnly? DueDate = null,
+    Priority? Priority = null,
+    IReadOnlyList<string>? Links = null,
+    DateOnly? PostDate = null);
+
+/// <summary>Used inside the server (shoots) to create cards on either board.</summary>
+internal sealed record NewCard(
     string Title,
     TaskPhase Phase,
     string? Description = null,
     Guid? ClientId = null,
     TaskStage? Stage = null,
-    Guid? AssigneeId = null,
+    IReadOnlyList<Guid>? AssigneeIds = null,
     DateOnly? DueDate = null,
     Priority? Priority = null,
     Guid? ShootId = null,
-    string? Link = null);
+    IReadOnlyList<string>? Links = null,
+    DateOnly? PostDate = null);
 
 /// <summary>Full replacement of the editable fields. Tier 3 may only change Description and Link on their own tasks.</summary>
 public sealed record UpdateTaskInput(
     string Title,
     string? Description,
     Guid? ClientId,
-    Guid? AssigneeId,
+    IReadOnlyList<Guid>? AssigneeIds,
     DateOnly? DueDate,
     Priority Priority,
-    string? Link);
+    IReadOnlyList<string>? Links,
+    DateOnly? PostDate = null);
 
 /// <summary>Drop a card into a column, between two neighbours (either may be null for top/bottom).</summary>
 public sealed record MoveTaskInput(Guid TaskId, TaskStage Stage, Guid? AboveTaskId = null, Guid? BelowTaskId = null);
@@ -42,40 +57,48 @@ public sealed class TaskService(AppDbContext db, AccessGuard guard, Notification
     public async Task<WorkTask> CreateAsync(CreateTaskInput input, CancellationToken ct)
     {
         guard.Require(Permission.ManageTasks);
-        return await CreateCoreAsync(input, ct);
+        if (input.Stage is { } st && TaskStages.PhaseOf(st) != TaskPhase.PostProduction)
+            throw new ValidationException("New tasks go on the Post-production board. Production work is created from shoots in Production.");
+        return await CreateCoreAsync(new NewCard(input.Title, TaskPhase.PostProduction, input.Description, input.ClientId, input.Stage,
+            input.AssigneeIds, input.DueDate, input.Priority, null, input.Links, input.PostDate), ct);
     }
 
     /// <summary>Also used by the shoot service (as the signed-in manager, or the system for automatic steps).</summary>
-    internal async Task<WorkTask> CreateCoreAsync(CreateTaskInput input, CancellationToken ct)
+    internal async Task<WorkTask> CreateCoreAsync(NewCard input, CancellationToken ct)
     {
         var title = Required(input.Title);
         var stage = input.Stage ?? TaskStages.First(input.Phase);
         if (TaskStages.PhaseOf(stage) != input.Phase) throw new ValidationException("That column belongs to the other board.");
-        await ValidateRefsAsync(input.ClientId, input.AssigneeId, input.Phase, ct);
+        var people = Distinct(input.AssigneeIds);
+        await ValidateRefsAsync(input.ClientId, people, input.Phase, ct);
         if (input.ShootId is { } sid && !await db.Shoots.AnyAsync(s => s.Id == sid, ct)) throw new NotFoundException("Shoot", sid);
 
+        var links = CleanUrls(input.Links);
+        var description = Clean(input.Description);
+        // Take the number last, so a rejected task never leaves a gap (T01, T02, T03 …).
         var number = await db.NextTaskNumberAsync(ct);
         var top = await db.Tasks.Where(t => t.Phase == input.Phase && t.Stage == stage).MinAsync(t => (double?)t.Rank, ct);
         var task = new WorkTask
         {
-            Key = $"T-{number:000}",
+            Key = TaskKeys.Format(number),
             Title = title,
-            Description = Clean(input.Description),
+            Description = description,
             ClientId = input.ClientId,
             Phase = input.Phase,
             Stage = stage,
             Rank = Ranking.Between(null, top),
-            AssigneeId = input.AssigneeId,
+            AssigneeIds = people,
             DueDate = input.DueDate,
-            Priority = input.Priority ?? Priority.Medium,
+            PostDate = input.PostDate,
+            Priority = input.Priority ?? Priority.P3,
             ShootId = input.ShootId,
-            Link = CleanUrl(input.Link),
+            Links = links,
             CompletedAtUtc = TaskStages.IsFinal(stage) ? DateTime.UtcNow : null,
         };
         db.Tasks.Add(task);
         await db.SaveChangesAsync(ct);
 
-        if (task.AssigneeId is { } who) await NotifyAssignedAsync(task, who, ct);
+        foreach (var who in task.AssigneeIds) await NotifyAssignedAsync(task, who, ct);
         await PublishAsync(task.Id);
         return task;
     }
@@ -87,23 +110,25 @@ public sealed class TaskService(AppDbContext db, AccessGuard guard, Notification
 
         if (guard.Has(Permission.ManageTasks))
         {
-            await ValidateRefsAsync(input.ClientId, input.AssigneeId, task.Phase, ct);
-            var previousAssignee = task.AssigneeId;
+            var people = Distinct(input.AssigneeIds);
+            var previous = task.AssigneeIds.ToHashSet();
+            await ValidateRefsAsync(input.ClientId, people.Where(p => !previous.Contains(p)).ToList(), task.Phase, ct);
             task.Title = Required(input.Title);
             task.ClientId = input.ClientId;
-            task.AssigneeId = input.AssigneeId;
+            task.AssigneeIds = people;
             task.DueDate = input.DueDate;
+            task.PostDate = input.PostDate;
             task.Priority = input.Priority;
             task.Description = Clean(input.Description);
-            task.Link = CleanUrl(input.Link);
+            task.Links = CleanUrls(input.Links);
             await SaveAsync(ct);
-            if (task.AssigneeId is { } who && who != previousAssignee) await NotifyAssignedAsync(task, who, ct);
+            foreach (var who in people.Where(p => !previous.Contains(p))) await NotifyAssignedAsync(task, who, ct);
         }
         else
         {
             RequireOwn(task);
             task.Description = Clean(input.Description);
-            task.Link = CleanUrl(input.Link);
+            task.Links = CleanUrls(input.Links);
             await SaveAsync(ct);
         }
 
@@ -145,13 +170,26 @@ public sealed class TaskService(AppDbContext db, AccessGuard guard, Notification
     private void RequireOwn(WorkTask task)
     {
         guard.Require(Permission.UpdateOwnTask);
-        if (task.AssigneeId != guard.MemberId) throw new ForbiddenException("You can only change tasks assigned to you.");
+        if (!task.AssigneeIds.Contains(guard.MemberId)) throw new ForbiddenException("You can only change tasks assigned to you.");
     }
 
-    private async Task ValidateRefsAsync(Guid? clientId, Guid? assigneeId, TaskPhase phase, CancellationToken ct)
+    private async Task ValidateRefsAsync(Guid? clientId, IReadOnlyList<Guid> assignees, TaskPhase phase, CancellationToken ct)
     {
         if (clientId is { } c && !await db.Clients.AnyAsync(x => x.Id == c, ct)) throw new NotFoundException("Client", c);
-        if (assigneeId is { } m) await EnsureCanWorkOnAsync(db, m, phase, ct);
+        foreach (var m in assignees) await EnsureCanWorkOnAsync(db, m, phase, ct);
+    }
+
+    private static List<Guid> Distinct(IReadOnlyList<Guid>? ids)
+    {
+        var list = (ids ?? []).Where(i => i != Guid.Empty).Distinct().ToList();
+        return list.Count <= 20 ? list : throw new ValidationException("A task can have at most 20 people.");
+    }
+
+    /// <summary>Each link is checked; blanks and duplicates are dropped.</summary>
+    public static List<string> CleanUrls(IReadOnlyList<string>? urls)
+    {
+        var list = (urls ?? []).Select(CleanUrl).OfType<string>().Distinct().ToList();
+        return list.Count <= 20 ? list : throw new ValidationException("A task can have at most 20 links.");
     }
 
     /// <summary>The person must be active, and (for tier 3) their role must include this board.</summary>

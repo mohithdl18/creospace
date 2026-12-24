@@ -15,11 +15,11 @@ public sealed record ShootInput(
     string Title,
     DateOnly Date,
     TimeOnly StartTime,
-    TimeOnly? EndTime = null,
+    int Days = 1,
     Guid? ClientId = null,
     string? Location = null,
-    Guid? CinematographerId = null,
-    string? MoodboardUrl = null,
+    IReadOnlyList<Guid>? CinematographerIds = null,
+    IReadOnlyList<string>? MoodboardUrls = null,
     string? Notes = null,
     /// <summary>New shoots only: also put a card on the Production board (in Moodboard, assigned to the cinematographer).</summary>
     bool AddToBoard = true);
@@ -45,20 +45,22 @@ public sealed class ShootService(AppDbContext db, AccessGuard guard, TaskService
         await ValidateAsync(input, ct);
         var shoot = new Shoot { Title = input.Title.Trim() };
         Apply(shoot, input);
+        // Number taken last, so a rejected shoot never leaves a gap (P01, P02 …).
+        shoot.Key = ShootKeys.Format(await db.NextShootNumberAsync(ct));
         db.Shoots.Add(shoot);
         await db.SaveChangesAsync(ct);
 
         if (input.AddToBoard)
         {
-            await tasks.CreateCoreAsync(new CreateTaskInput(
+            await tasks.CreateCoreAsync(new NewCard(
                 Title: $"Shoot: {shoot.Title}", Phase: TaskPhase.Production, Stage: TaskStage.Moodboard,
-                ClientId: shoot.ClientId, AssigneeId: shoot.CinematographerId, DueDate: shoot.Date,
-                ShootId: shoot.Id, Link: shoot.MoodboardUrl, Description: shoot.Notes), ct);
+                ClientId: shoot.ClientId, AssigneeIds: shoot.CinematographerIds, DueDate: shoot.Date,
+                ShootId: shoot.Id, Links: shoot.MoodboardUrls, Description: shoot.Notes), ct);
         }
 
         // Every new shoot reaches the cinematographer and all owners/managers (the person scheduling it is skipped).
         var recipients = await db.Members.Where(m => m.IsActive && m.Tier <= AccountTier.Manager).Select(m => m.Id).ToListAsync(ct);
-        if (shoot.CinematographerId is { } crew) recipients.Add(crew);
+        recipients.AddRange(shoot.CinematographerIds);
         foreach (var who in recipients.Distinct()) await NotifyScheduleAsync(shoot, who, "Shoot scheduled", ct);
         await PublishAsync(shoot.Id);
         return shoot;
@@ -71,8 +73,8 @@ public sealed class ShootService(AppDbContext db, AccessGuard guard, TaskService
         var shoot = await guard.GetShootAsync(id, ct);
         if (expectedVersion is { } v) db.Entry(shoot).Property(s => s.Version).OriginalValue = v;
 
-        var previousCrew = shoot.CinematographerId;
-        var timingChanged = shoot.Date != input.Date || shoot.StartTime != input.StartTime;
+        var previousCrew = shoot.CinematographerIds.ToList();
+        var timingChanged = shoot.Date != input.Date || shoot.StartTime != input.StartTime || shoot.Days != input.Days;
         shoot.Title = input.Title.Trim();
         Apply(shoot, input);
 
@@ -81,12 +83,19 @@ public sealed class ShootService(AppDbContext db, AccessGuard guard, TaskService
         {
             t.DueDate = shoot.Date;
             t.ClientId = shoot.ClientId;
-            if (t.AssigneeId == previousCrew) t.AssigneeId = shoot.CinematographerId;
+            // Crew who left come off the card; new crew go on. Anyone else added by hand stays.
+            var people = t.AssigneeIds.Where(p => !previousCrew.Contains(p) || shoot.CinematographerIds.Contains(p)).ToList();
+            foreach (var crew in shoot.CinematographerIds.Where(c => !people.Contains(c))) people.Add(crew);
+            t.AssigneeIds = people;
+            if (t.Stage == TaskStage.Moodboard || t.Links.Count == 0) t.Links = shoot.MoodboardUrls.Union(t.Links).ToList();
         }
         await SaveAsync(ct);
 
-        if (shoot.CinematographerId is { } who && (who != previousCrew || timingChanged))
-            await NotifyScheduleAsync(shoot, who, who != previousCrew ? "Shoot scheduled" : "Shoot rescheduled", ct);
+        foreach (var who in shoot.CinematographerIds)
+        {
+            var isNew = !previousCrew.Contains(who);
+            if (isNew || timingChanged) await NotifyScheduleAsync(shoot, who, isNew ? "Shoot scheduled" : "Shoot rescheduled", ct);
+        }
         await PublishAsync(shoot.Id);
         return shoot;
     }
@@ -95,15 +104,15 @@ public sealed class ShootService(AppDbContext db, AccessGuard guard, TaskService
     public async Task<Shoot> SetStatusAsync(Guid id, ShootStatus status, CancellationToken ct)
     {
         var shoot = await guard.GetShootAsync(id, ct);
-        var mine = shoot.CinematographerId == guard.MemberId;
+        var mine = shoot.CinematographerIds.Contains(guard.MemberId);
         if (!guard.Has(Permission.ManageShoots) && !(mine && status == ShootStatus.Shot)) throw new ForbiddenException();
 
         shoot.Status = status;
         if (status == ShootStatus.Shot) await AdvanceCardsAsync(id, TaskStage.ShootDone, ct);
         await SaveAsync(ct);
 
-        if (status == ShootStatus.Cancelled && shoot.CinematographerId is { } who)
-            await NotifyScheduleAsync(shoot, who, "Shoot cancelled", ct);
+        if (status == ShootStatus.Cancelled)
+            foreach (var who in shoot.CinematographerIds) await NotifyScheduleAsync(shoot, who, "Shoot cancelled", ct);
         await PublishAsync(shoot.Id);
         return shoot;
     }
@@ -123,7 +132,7 @@ public sealed class ShootService(AppDbContext db, AccessGuard guard, TaskService
     {
         var shoot = await guard.GetShootAsync(id, ct);
         var manager = guard.Has(Permission.ManageShoots);
-        if (!manager && !(guard.Has(Permission.RecordShootData) && shoot.CinematographerId == guard.MemberId))
+        if (!manager && !(guard.Has(Permission.RecordShootData) && shoot.CinematographerIds.Contains(guard.MemberId)))
             throw new ForbiddenException("Only the shoot's cinematographer or a manager can record its data.");
         if (input.CreateEditTask && !manager) throw new ForbiddenException("Only managers can create editing tasks.");
         if (input.CreateEditTask && input.EditorId is { } editor) await TaskService.EnsureCanWorkOnAsync(db, editor, TaskPhase.PostProduction, ct);
@@ -143,10 +152,10 @@ public sealed class ShootService(AppDbContext db, AccessGuard guard, TaskService
 
         if (input.CreateEditTask)
         {
-            await tasks.CreateCoreAsync(new CreateTaskInput(
+            await tasks.CreateCoreAsync(new NewCard(
                 Title: $"Edit: {shoot.Title}", Phase: TaskPhase.PostProduction, Stage: TaskStage.Assigned,
-                ClientId: shoot.ClientId, AssigneeId: input.EditorId, DueDate: input.EditDueDate, ShootId: shoot.Id,
-                Link: shoot.DataLink, Description: shoot.DataNotes), ct);
+                ClientId: shoot.ClientId, AssigneeIds: input.EditorId is { } e ? [e] : null, DueDate: input.EditDueDate, ShootId: shoot.Id,
+                Links: shoot.DataLink is { } l ? [l] : null, Description: shoot.DataNotes), ct);
         }
 
         if (firstTime && !manager) await NotifyCreatorOfDataAsync(shoot, ct);
@@ -168,12 +177,13 @@ public sealed class ShootService(AppDbContext db, AccessGuard guard, TaskService
     private static void Apply(Shoot s, ShootInput i)
     {
         s.Date = i.Date;
+        s.Days = i.Days;
+        s.EndDate = i.Date.AddDays(i.Days - 1);
         s.StartTime = i.StartTime;
-        s.EndTime = i.EndTime;
         s.ClientId = i.ClientId;
         s.Location = string.IsNullOrWhiteSpace(i.Location) ? null : i.Location.Trim();
-        s.CinematographerId = i.CinematographerId;
-        s.MoodboardUrl = TaskService.CleanUrl(i.MoodboardUrl);
+        s.CinematographerIds = Crew(i.CinematographerIds);
+        s.MoodboardUrls = TaskService.CleanUrls(i.MoodboardUrls);
         s.Notes = string.IsNullOrWhiteSpace(i.Notes) ? null : i.Notes.Trim();
     }
 
@@ -181,16 +191,27 @@ public sealed class ShootService(AppDbContext db, AccessGuard guard, TaskService
     {
         if (string.IsNullOrWhiteSpace(i.Title)) throw new ValidationException("Give the shoot a title.");
         if (i.Title.Trim().Length > 200) throw new ValidationException("Title is too long.");
-        if (i.EndTime is { } end && end <= i.StartTime) throw new ValidationException("End time must be after the start time.");
+        if (i.Days is < 1 or > ShootKeys.MaxDays) throw new ValidationException($"A shoot can run 1 to {ShootKeys.MaxDays} days.");
         if (i.ClientId is { } c && !await db.Clients.AnyAsync(x => x.Id == c, ct)) throw new NotFoundException("Client", c);
-        if (i.CinematographerId is { } m) await TaskService.EnsureCanWorkOnAsync(db, m, TaskPhase.Production, ct);
+        foreach (var m in Crew(i.CinematographerIds)) await TaskService.EnsureCanWorkOnAsync(db, m, TaskPhase.Production, ct);
+        TaskService.CleanUrls(i.MoodboardUrls); // checked before anything is saved
     }
+
+    private static List<Guid> Crew(IReadOnlyList<Guid>? ids)
+    {
+        var list = (ids ?? []).Where(i => i != Guid.Empty).Distinct().ToList();
+        return list.Count <= 10 ? list : throw new ValidationException("A shoot can have at most 10 cinematographers.");
+    }
+
+    /// <summary>"Tue 29 Dec, 9:00 am · 3 days"</summary>
+    public static string When(DateOnly date, TimeOnly start, int days) =>
+        $"{date:ddd d MMM}, {start.ToString("h:mm tt").ToLowerInvariant()}" + (days > 1 ? $" · {days} days (to {date.AddDays(days - 1):d MMM})" : "");
 
     private Task NotifyScheduleAsync(Shoot s, Guid memberId, string what, CancellationToken ct) =>
         notifications.NotifyAsync(new NotifyRequest(memberId, NotificationCategory.Schedule,
             $"{what}: {s.Title}",
-            $"{s.Date:ddd d MMM} at {s.StartTime:h\\:mm tt}".Replace("AM", "am").Replace("PM", "pm") + (s.Location is { } l ? $" · {l}" : ""),
-            $"/production?shoot={s.Id}", $"shoot:{s.Id}:{what}:{s.Date:yyyyMMdd}{s.StartTime:HHmm}:{memberId}"), ct);
+            $"{s.Key} · " + When(s.Date, s.StartTime, s.Days) + (s.Location is { } l ? $" · {l}" : ""),
+            $"/production?shoot={s.Id}", $"shoot:{s.Id}:{what}:{s.Date:yyyyMMdd}{s.StartTime:HHmm}{s.Days}:{memberId}"), ct);
 
     private async Task NotifyCreatorOfDataAsync(Shoot s, CancellationToken ct)
     {

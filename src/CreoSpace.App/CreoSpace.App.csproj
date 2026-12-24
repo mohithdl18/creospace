@@ -55,6 +55,23 @@
     <AssemblyMetadata Include="CreoApiUrl" Value="$(CreoApiUrl)" />
   </ItemGroup>
 
+  <!-- Phone push through Firebase: switched on when Platforms/Android/google-services.json exists (the release workflow
+       writes it from the GOOGLE_SERVICES_JSON_BASE64 secret; it is never committed). Without it the app still asks for
+       notification permission and shows notifications while it runs. See docs/PHONE-NOTIFICATIONS.md. -->
+  <PropertyGroup Condition="$([MSBuild]::GetTargetPlatformIdentifier('$(TargetFramework)')) == 'android' and Exists('Platforms\Android\google-services.json')">
+    <DefineConstants>$(DefineConstants);CREO_FCM</DefineConstants>
+  </PropertyGroup>
+  <ItemGroup Condition="$([MSBuild]::GetTargetPlatformIdentifier('$(TargetFramework)')) == 'android' and Exists('Platforms\Android\google-services.json')">
+    <GoogleServicesJson Include="Platforms\Android\google-services.json" />
+    <PackageReference Include="Xamarin.Firebase.Messaging" />
+    <!-- Firebase brings newer AndroidX libraries than MAUI's own; these keep every AndroidX package on matching versions. -->
+    <PackageReference Include="Xamarin.AndroidX.Collection.Ktx" />
+    <PackageReference Include="Xamarin.AndroidX.Fragment.Ktx" />
+    <PackageReference Include="Xamarin.AndroidX.Lifecycle.LiveData" />
+    <PackageReference Include="Xamarin.AndroidX.Lifecycle.LiveData.Core.Ktx" />
+    <PackageReference Include="Xamarin.AndroidX.Lifecycle.Process" />
+  </ItemGroup>
+
   <ItemGroup>
     <ProjectReference Include="..\CreoSpace.UI\CreoSpace.UI.csproj" />
   </ItemGroup>

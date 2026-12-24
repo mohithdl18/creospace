@@ -145,6 +145,18 @@ public sealed class FcmPushSender(IServiceScopeFactory scopes, ILogger<FcmPushSe
             Notification = new FirebaseAdmin.Messaging.Notification { Title = title, Body = body },
             Data = deepLink is null ? null : new Dictionary<string, string> { ["deepLink"] = deepLink },
             Apns = new FirebaseAdmin.Messaging.ApnsConfig { Aps = new FirebaseAdmin.Messaging.Aps { Sound = "default" } },
+            // Android: deliver straight away (even in Doze) on the app's high-priority channel, with the CREO icon.
+            Android = new FirebaseAdmin.Messaging.AndroidConfig
+            {
+                Priority = FirebaseAdmin.Messaging.Priority.High,
+                Notification = new FirebaseAdmin.Messaging.AndroidNotification
+                {
+                    ChannelId = "creo_alerts",
+                    Icon = "ic_stat_creo",
+                    Color = "#111111",
+                    Sound = "default",
+                },
+            },
         };
         var result = await FirebaseAdmin.Messaging.FirebaseMessaging.DefaultInstance.SendEachForMulticastAsync(message, ct);
         if (result.FailureCount == 0) return;

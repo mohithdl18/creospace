@@ -103,6 +103,17 @@ jobs:
         run: >
           dotnet build src/CreoSpace.App -t:InstallAndroidDependencies -f net10.0-android -p:CreoTarget=net10.0-android
           -p:AndroidSdkDirectory="$ANDROID_HOME" -p:AcceptAndroidSDKLicenses=true
+      - name: Firebase config for phone notifications
+        if: steps.key.outputs.ok == 'true'
+        env:
+          GSJ: ${{ secrets.GOOGLE_SERVICES_JSON_BASE64 }}
+        run: |
+          if [ -n "$GSJ" ]; then
+            echo "$GSJ" | base64 -d > src/CreoSpace.App/Platforms/Android/google-services.json
+            echo "Phone push: on (Firebase)"
+          else
+            echo "::warning::No GOOGLE_SERVICES_JSON_BASE64 secret yet. The app still asks for notification permission and shows notifications while it runs, but can't receive them when closed. See docs/PHONE-NOTIFICATIONS.md."
+          fi
       - name: Build signed APK
         if: steps.key.outputs.ok == 'true'
         env:

@@ -9,28 +9,45 @@
         else
         {
             <div class="cs-form-grid">
+                @if (_key is not null)
+                {
+                    <div class="full" style="display:flex;gap:8px;align-items:center;flex-wrap:wrap">
+                        <span class="cs-chip dark">@_key</span>
+                        <span class="cs-chip"><span class="cs-swatch cat-prod"></span>Production</span>
+                        @if (_created is { } cr) { <span class="cs-card-sub" style="margin-left:auto">@Work.Created(cr)</span> }
+                    </div>
+                }
                 <label class="cs-field full">Shoot title *<input @bind="_f.Title" @bind:event="oninput" maxlength="200" disabled="@(!_manage)" placeholder="e.g. Trisara – villa walkthrough" /></label>
-                <label class="cs-field">Client
+                <label class="cs-field full">Client
                     <select @bind="_f.ClientId" disabled="@(!_manage)"><option value="">No client</option>@foreach (var c in _clients) { <option value="@c.Id">@c.BusinessName</option> }</select>
                 </label>
-                <label class="cs-field">Cinematographer
-                    <select @bind="_f.CinematographerId" disabled="@(!_manage)"><option value="">Not assigned yet</option>@foreach (var m in _members.Where(m => Work.Covers(m.Tier, m.WorkArea, TaskPhase.Production) || m.Id == _f.CinematographerId)) { <option value="@m.Id">@m.DisplayName · @Work.Label(Work.RoleOf(m.Tier, m.WorkArea))</option> }</select>
-                </label>
-                <label class="cs-field">Date *<input type="date" @bind="_f.Date" disabled="@(!_manage)" /></label>
-                <div style="display:grid;grid-template-columns:1fr 1fr;gap:8px">
-                    <label class="cs-field">Start *<input type="time" @bind="_f.Start" disabled="@(!_manage)" /></label>
-                    <label class="cs-field">End<input type="time" @bind="_f.End" disabled="@(!_manage)" /></label>
+                <div class="cs-field full">
+                    <span>Cinematographers</span>
+                    <PeoplePicker Members="_members" @bind-Selected="_f.Crew" Enabled="_manage" AddLabel="Add cinematographer" EmptyText="Not assigned yet"
+                                  Filter="m => Work.Covers(m.Tier, m.WorkArea, TaskPhase.Production)" Colour="id => Work.PersonColour(id, _order)" />
+                </div>
+                <label class="cs-field">Start date *<input type="date" @bind="_f.Date" disabled="@(!_manage)" /></label>
+                <label class="cs-field">Start time *<input type="time" @bind="_f.Start" disabled="@(!_manage)" /></label>
+                <div class="cs-field full">
+                    <span>Number of days</span>
+                    <div class="cs-days-pick" role="radiogroup" aria-label="Number of days">
+                        @for (var n = 1; n <= MaxDays; n++)
+                        {
+                            var days = n;
+                            <button type="button" role="radio" aria-checked="@(_f.Days == days)" class="@(_f.Days == days ? "on" : "")" disabled="@(!_manage)" @onclick="() => _f.Days = days">@days</button>
+                        }
+                        <span class="cs-card-sub">@DaysSummary</span>
+                    </div>
                 </div>
                 <label class="cs-field full">Location<input @bind="_f.Location" maxlength="300" disabled="@(!_manage)" placeholder="Address or Google Maps link" /></label>
-                <label class="cs-field full">Moodboard link<input @bind="_f.Moodboard" disabled="@(!_manage)" placeholder="Pinterest, Canva, Drive…" /></label>
+                <div class="cs-field full">
+                    <span>Moodboard links <span class="cs-card-sub">(Pinterest, Canva, Drive… · a reminder goes out 2 days before if none is added)</span></span>
+                    <LinkListEditor Links="_f.Moodboards" Enabled="_manage" ShowOpen="ShootId is not null" ItemLabel="Moodboard" Placeholder="https://pinterest.com/…" />
+                </div>
                 <label class="cs-field full">Notes for the crew<textarea @bind="_f.Notes" rows="3" disabled="@(!_manage)"></textarea></label>
                 @if (ShootId is null)
                 {
-                    <label class="cs-switch full"><input type="checkbox" @bind="_f.AddToBoard" /> Add a card to the Production board (in Moodboard, assigned to the cinematographer)</label>
-                }
-                else if (_f.Moodboard is { Length: > 0 } mb)
-                {
-                    <div class="full"><a class="cs-btn ghost sm" href="@mb" target="_blank" rel="noopener"><MudIcon Icon="@Icons.Material.Outlined.OpenInNew" Size="Size.Small" />Open moodboard</a></div>
+                    <label class="cs-switch full"><input type="checkbox" @bind="_f.AddToBoard" /> Add a card to the Production board (in Moodboard, assigned to the cinematographers)</label>
                 }
                 @if (_error is not null) { <div class="cs-error full">@_error</div> }
             </div>
@@ -54,12 +71,12 @@
     {
         public string Title { get; set; } = "";
         public Guid? ClientId { get; set; }
-        public Guid? CinematographerId { get; set; }
+        public List<Guid> Crew { get; set; } = [];
         public DateTime? Date { get; set; }
+        public int Days { get; set; } = 1;
         public TimeOnly? Start { get; set; } = new(9, 0);
-        public TimeOnly? End { get; set; }
         public string? Location { get; set; }
-        public string? Moodboard { get; set; }
+        public List<string> Moodboards { get; set; } = [];
         public string? Notes { get; set; }
         public bool AddToBoard { get; set; } = true;
     }
@@ -71,7 +88,14 @@
     private readonly Form _f = new();
     private IReadOnlyList<ILookups_Clients_Nodes> _clients = [];
     private IReadOnlyList<ILookups_Members_Nodes> _members = [];
+    private const int MaxDays = 7;
     private long? _version;
+    private string? _key;
+    private DateTimeOffset? _created;
+    private List<Guid> _order = [];
+
+    private string DaysSummary => _f.Date is not { } d ? "" : _f.Days == 1 ? DateOnly.FromDateTime(d).ToString("ddd d MMM")
+        : $"{DateOnly.FromDateTime(d):ddd d MMM} – {DateOnly.FromDateTime(d).AddDays(_f.Days - 1):ddd d MMM}";
     private string? _error;
     private bool _loading = true, _busy;
     private bool _manage => State.Can("ManageShoots");
@@ -84,15 +108,17 @@
         {
             _clients = lookups.Data!.Clients?.Nodes ?? [];
             _members = lookups.Data.Members?.Nodes ?? [];
+            _order = _members.Select(m => m.Id).ToList();
         }
         if (ShootId is { } id)
         {
             var r = await Client.ShootList.ExecuteAsync(new ShootFilterInput { Id = new UuidOperationFilterInput { Eq = id } }, null);
             if (r.Data?.Shoots?.Nodes?.FirstOrDefault() is { } s)
             {
-                _f.Title = s.Title; _f.ClientId = s.ClientId; _f.CinematographerId = s.CinematographerId;
-                _f.Date = s.Date.ToDateTime(TimeOnly.MinValue); _f.Start = s.StartTime; _f.End = s.EndTime;
-                _f.Location = s.Location; _f.Moodboard = s.MoodboardUrl; _f.Notes = s.Notes; _version = s.Version;
+                _f.Title = s.Title; _f.ClientId = s.ClientId; _f.Crew = s.CinematographerIds.ToList();
+                _f.Date = s.Date.ToDateTime(TimeOnly.MinValue); _f.Start = s.StartTime; _f.Days = s.Days;
+                _f.Location = s.Location; _f.Moodboards = s.MoodboardUrls.ToList(); _f.Notes = s.Notes; _version = s.Version;
+                _key = s.Key; _created = s.CreatedAtUtc;
             }
             else _error = r.Errors.FirstOrDefault()?.Message ?? "This shoot no longer exists.";
         }
@@ -104,23 +130,29 @@
         _busy = true; _error = null;
         var input = new ShootInput
         {
-            Title = _f.Title.Trim(), ClientId = _f.ClientId, CinematographerId = _f.CinematographerId,
-            Date = DateOnly.FromDateTime(_f.Date!.Value), StartTime = _f.Start!.Value,
-            EndTime = _f.End, Location = _f.Location, MoodboardUrl = _f.Moodboard, Notes = _f.Notes,
+            Title = _f.Title.Trim(), ClientId = _f.ClientId, CinematographerIds = _f.Crew,
+            Date = DateOnly.FromDateTime(_f.Date!.Value), StartTime = _f.Start!.Value, Days = _f.Days,
+            Location = _f.Location, MoodboardUrls = LinkListEditor.Clean(_f.Moodboards), Notes = _f.Notes,
             AddToBoard = ShootId is null && _f.AddToBoard,
         };
-        IReadOnlyList<IClientError> errors = ShootId is { } id
-            ? (await Client.UpdateShoot.ExecuteAsync(id, input, _version)).Errors
-            : (await Client.CreateShoot.ExecuteAsync(input)).Errors;
+        string? key = null;
+        IReadOnlyList<IClientError> errors;
+        if (ShootId is { } id) errors = (await Client.UpdateShoot.ExecuteAsync(id, input, _version)).Errors;
+        else
+        {
+            var r = await Client.CreateShoot.ExecuteAsync(input);
+            errors = r.Errors;
+            key = r.Data?.CreateShoot.Key;
+        }
         _busy = false;
         if (errors.Count > 0) { _error = errors[0].Message; return; }
-        Snackbar.Add(ShootId is null ? "Shoot scheduled — the crew has been notified" : "Shoot saved", Severity.Success);
+        Snackbar.Add(ShootId is null ? $"{key} scheduled — the crew has been notified" : "Shoot saved", Severity.Success);
         Dialog.Close(DialogResult.Ok(true));
     }
 
     private async Task DeleteAsync()
     {
-        var ok = await Dialogs.ShowMessageBoxAsync("Delete shoot?", $"{_f.Title} will be removed. Its board cards stay.", yesText: "Delete", cancelText: "Keep");
+        var ok = await Dialogs.ShowMessageBoxAsync("Delete shoot?", $"{_key} {_f.Title} will be removed. Its board cards stay.", yesText: "Delete", cancelText: "Keep");
         if (ok != true) return;
         _busy = true;
         var r = await Client.DeleteShoot.ExecuteAsync(ShootId!.Value);

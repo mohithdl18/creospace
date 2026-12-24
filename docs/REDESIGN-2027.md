@@ -86,3 +86,39 @@ Everyone added to the team gets a role. Inviting without one isn't allowed.
 - The pickers in the app list only the people whose role fits.
 - Managers can invite tier 3 people and switch them between Production, Post-production and both. Only the owner can make someone a manager or owner. Nobody can change their own role.
 - Existing tier 3 members start as "Production + Post-production" after the update. Set each person's exact role on the Team page.
+
+## Tasks (24 Dec update)
+
+- **New task** creates post-production tasks only. Production cards come from shoots, so the Production board shows **Schedule a shoot** instead.
+- A task can have **several people** (the + button) and **several links** (Add link). Every person is checked against their role on the server. Only newly added people get the "New task" notification.
+- **Priority P1–P4**: P1 urgent (red), P2 high (orange), P3 normal (yellow), P4 low (green). Each card shows the colour as its left border plus the P-code. Old priorities were converted: Urgent→P1, High→P2, Medium→P3, Low→P4.
+- Cards and the task window show **when the task was created**.
+- Task numbers come **before the title**: T01 … T99, then T100, T101 … Existing T-001 style numbers were renamed (T-007 → T07). A rejected task never uses up a number.
+
+## Shoots, post dates and phones (24 Dec, second update)
+
+**Tasks**
+- Optional **post date** on post-production tasks. On that day (from the daily reminder hour, 9 am by default) everyone on the task and whoever created it get "Post today: …". Cards show "Post 30 Dec" / "Post today".
+
+**Shoots**
+- Numbered **P01, P02 …** (P100 after P99), shown before the title everywhere. Existing shoots were numbered in the order they were created.
+- **Several cinematographers** (the + button). Each one's role is checked on the server; each one is notified and can mark the shoot shot and record footage.
+- **1–7 days** from the start date. A multi-day shoot shows on every day in the calendars ("day 2/3").
+- **Start time only** (call time on each day). The end time is gone.
+- **Several moodboard links.**
+- **No priority** on shoots or their Production cards.
+- Reminders:
+  - the **day before** → its cinematographers, owners and managers
+  - **1 hour before** the call time, on each shoot day → its cinematographers
+  - **2 days before**, if no moodboard link is attached → the person who scheduled it (managers if that person has left)
+  - after the last day, if no footage is recorded → its cinematographers, daily
+
+**Phones**
+- No side rail on phones, only the bottom bar. Toolbars stack neatly, boards swipe one column at a time, and forms open full-screen with the buttons pinned at the bottom. Production rows put the actions underneath, Overview tiles go two across, and filters scroll sideways.
+
+## Numbers, colours and phone notifications (24 Dec, third update)
+- **Numbers:** shoots P01…, tasks T01…, reminders R01… (each workspace counts separately). Existing reminders were numbered in the order they were created.
+- **Colours everywhere:** shoots (Production) **dark blue**, tasks (Post-production) **light blue**, reminders **purple**. Priority tags on tasks stay red → green.
+- **Month calendar:** no text in the day boxes, just a coloured badge per kind with how many fall on that day. Tap a day for the list. The Production shoot calendar does the same per cinematographer.
+- **Reminders reach the person and every owner/manager** (shoot day before, 1 hour before, missing moodboard, footage overdue, due/overdue tasks, post day, managerial reminders). A manager's copy ends with "for <name>". Overdue tasks with nobody assigned now reach the managers too.
+- **Phone notifications are compulsory on Android:** the app asks for permission and can't be used until it's allowed. See docs/PHONE-NOTIFICATIONS.md to switch on Firebase so they arrive even when the app is closed.

@@ -5,13 +5,13 @@ query BoardTasks($phase: TaskPhase!) {
 }
 
 fragment BoardCard on Task {
-  id key title phase stage rank priority dueDate link completedAtUtc shootId version description
+  id key title phase stage rank priority dueDate postDate links completedAtUtc shootId version description createdAtUtc
   clientId client { businessName }
-  assigneeId assignee { displayName }
+  assigneeIds
 }
 
 query TaskById($id: UUID!) {
-  task(id: $id) { ...BoardCard createdAtUtc shoot { id title date } }
+  task(id: $id) { ...BoardCard shoot { id title date } }
 }
 
 mutation CreateTask($input: CreateTaskInput!) { createTask(input: $input) { id key } }

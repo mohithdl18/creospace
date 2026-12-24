@@ -89,14 +89,14 @@ internal sealed class TaskConfig : IEntityTypeConfiguration<WorkTask>
         b.ToTable("Tasks");
         b.Property(x => x.Title).HasMaxLength(300);
         b.Property(x => x.Key).HasMaxLength(24);
-        b.Property(x => x.Link).HasMaxLength(1000);
+        b.Property(x => x.AssigneeIds).HasColumnType("uuid[]");
+        b.Property(x => x.Links).HasColumnType("text[]");
         b.HasIndex(x => new { x.OrganisationId, x.Key }).IsUnique();
         b.HasIndex(x => new { x.OrganisationId, x.Phase, x.Stage, x.Rank });
-        b.HasIndex(x => new { x.AssigneeId, x.DueDate });
+        b.HasIndex(x => x.AssigneeIds).HasMethod("gin");
         b.HasIndex(x => x.ShootId);
         b.HasIndex(x => x.Title).HasMethod("gin").HasOperators("gin_trgm_ops");
         b.HasOne(x => x.Client).WithMany().HasForeignKey(x => x.ClientId).OnDelete(DeleteBehavior.SetNull);
-        b.HasOne(x => x.Assignee).WithMany().HasForeignKey(x => x.AssigneeId).OnDelete(DeleteBehavior.SetNull);
         b.HasOne(x => x.Shoot).WithMany().HasForeignKey(x => x.ShootId).OnDelete(DeleteBehavior.SetNull);
     }
 }
@@ -107,14 +107,16 @@ internal sealed class ShootConfig : IEntityTypeConfiguration<Shoot>
     {
         b.Property(x => x.Title).HasMaxLength(200);
         b.Property(x => x.Location).HasMaxLength(300);
-        b.Property(x => x.MoodboardUrl).HasMaxLength(1000);
+        b.Property(x => x.Key).HasMaxLength(24);
+        b.Property(x => x.CinematographerIds).HasColumnType("uuid[]");
+        b.Property(x => x.MoodboardUrls).HasColumnType("text[]");
+        b.HasIndex(x => new { x.OrganisationId, x.Key }).IsUnique();
         b.Property(x => x.DataLink).HasMaxLength(1000);
         b.Property(x => x.DataSizeGb).HasPrecision(10, 2);
         b.Ignore(x => x.HasData);
         b.HasIndex(x => new { x.OrganisationId, x.Date });
-        b.HasIndex(x => x.CinematographerId);
+        b.HasIndex(x => x.CinematographerIds).HasMethod("gin");
         b.HasOne(x => x.Client).WithMany().HasForeignKey(x => x.ClientId).OnDelete(DeleteBehavior.SetNull);
-        b.HasOne(x => x.Cinematographer).WithMany().HasForeignKey(x => x.CinematographerId).OnDelete(DeleteBehavior.SetNull);
         b.HasOne(x => x.DataReceivedBy).WithMany().HasForeignKey(x => x.DataReceivedById).OnDelete(DeleteBehavior.SetNull);
     }
 }
@@ -124,6 +126,8 @@ internal sealed class ReminderConfig : IEntityTypeConfiguration<Reminder>
     public void Configure(EntityTypeBuilder<Reminder> b)
     {
         b.Property(x => x.Title).HasMaxLength(300);
+        b.Property(x => x.Key).HasMaxLength(24);
+        b.HasIndex(x => new { x.OrganisationId, x.Key }).IsUnique();
         b.HasIndex(x => new { x.OrganisationId, x.Date });
         b.HasIndex(x => new { x.MemberId, x.Date });
         b.HasOne(x => x.Member).WithMany().HasForeignKey(x => x.MemberId).OnDelete(DeleteBehavior.Cascade);

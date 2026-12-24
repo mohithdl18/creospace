@@ -11,25 +11,39 @@ public enum ShootStatus
     Cancelled,
 }
 
+public static class ShootKeys
+{
+    public const int MaxDays = 7;
+    /// <summary>P01 … P99, then P100, P101 …</summary>
+    public static string Format(int number) => "P" + number.ToString("00");
+}
+
 /// <summary>
 /// A scheduled shoot, plus the footage handover recorded after it. Date and times are in the workspace's
 /// time zone (shoots are planned on a local calendar).
 /// </summary>
 public class Shoot : OrgEntity
 {
+    /// <summary>Workspace-wide number shown before the title, e.g. P07.</summary>
+    public string Key { get; set; } = "";
     public required string Title { get; set; }
     public Guid? ClientId { get; set; }
     public Client? Client { get; set; }
 
+    /// <summary>First shoot day.</summary>
     public DateOnly Date { get; set; }
+    /// <summary>How many consecutive days (1–7).</summary>
+    public int Days { get; set; } = 1;
+    /// <summary>Last shoot day (Date + Days − 1), stored so it can be queried.</summary>
+    public DateOnly EndDate { get; set; }
+    /// <summary>Call time on each shoot day.</summary>
     public TimeOnly StartTime { get; set; } = new(9, 0);
-    public TimeOnly? EndTime { get; set; }
     public string? Location { get; set; }
 
-    public Guid? CinematographerId { get; set; }
-    public Member? Cinematographer { get; set; }
+    /// <summary>Everyone filming this shoot.</summary>
+    public List<Guid> CinematographerIds { get; set; } = [];
 
-    public string? MoodboardUrl { get; set; }
+    public List<string> MoodboardUrls { get; set; } = [];
     public string? Notes { get; set; }
     public ShootStatus Status { get; set; } = ShootStatus.Scheduled;
 

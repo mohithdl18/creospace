@@ -11,22 +11,19 @@
             <div class="cs-form-grid">
                 @if (TaskId is null)
                 {
-                    <div class="full">
-                        <div class="cs-seg" role="group" aria-label="Board">
-                            @foreach (var p in new[] { TaskPhase.Production, TaskPhase.PostProduction })
-                            {
-                                <button type="button" class="@(_phase == p ? "active" : "")" @onclick="() => SetPhase(p)"><span class="cs-swatch @Work.CssClass(p)"></span>@Work.Label(p)</button>
-                            }
-                        </div>
+                    <div class="full" style="display:flex;gap:8px;align-items:center;flex-wrap:wrap">
+                        <span class="cs-chip"><span class="cs-swatch cat-post"></span>Post-production</span>
+                        <span class="cs-card-sub">Production cards come from shoots, so new tasks go on the editing board.</span>
                     </div>
                 }
                 else if (_task is not null)
                 {
                     <div class="full" style="display:flex;gap:8px;align-items:center;flex-wrap:wrap">
-                        <span class="cs-chip"><span class="cs-swatch @Work.CssClass(_phase)"></span>@Work.Label(_phase)</span>
                         <span class="cs-chip dark">@_task.Key</span>
+                        <span class="cs-chip"><span class="cs-swatch @Work.CssClass(_phase)"></span>@Work.Label(_phase)</span>
                         @if (_task.Shoot is { } sh) { <a class="cs-chip" href="/production?shoot=@sh.Id"><MudIcon Icon="@Icons.Material.Outlined.Videocam" Style="font-size:14px" />Shoot · @sh.Date.ToString("d MMM")</a> }
                         @if (_task.CompletedAtUtc is not null) { <span class="cs-chip ok">Finished</span> }
+                        <span class="cs-card-sub" style="margin-left:auto">@Work.Created(_task.CreatedAtUtc)</span>
                     </div>
                 }
 
@@ -44,29 +41,42 @@
                         @foreach (var c in _clients) { <option value="@c.Id">@c.BusinessName</option> }
                     </select>
                 </label>
-                <label class="cs-field">Assigned to
-                    <select @bind="_assigneeId" disabled="@(!_manage)">
-                        <option value="">Unassigned</option>
-                        @foreach (var m in _members.Where(m => Work.Covers(m.Tier, m.WorkArea, _phase) || m.Id == _assigneeId))
-                        {
-                            <option value="@m.Id">@m.DisplayName · @Work.Label(Work.RoleOf(m.Tier, m.WorkArea))</option>
-                        }
-                    </select>
-                </label>
+
+                <div class="cs-field full">
+                    <span>Assigned to</span>
+                    <PeoplePicker Members="_members" @bind-Selected="_assignees" Enabled="_manage" Filter="m => Work.Covers(m.Tier, m.WorkArea, _phase)" />
+                </div>
+
                 <label class="cs-field">Due date<input type="date" @bind="_due" disabled="@(!_manage)" /></label>
-                <label class="cs-field">Priority
-                    <select @bind="_priority" disabled="@(!_manage)">
-                        @foreach (var p in Enum.GetValues<Priority>()) { <option value="@p">@Format.Enum(p)</option> }
-                    </select>
-                </label>
-                <label class="cs-field">Link <span class="cs-card-sub">(moodboard, footage, edit or post)</span>
-                    <input @bind="_link" disabled="@(!_canEditNotes)" placeholder="https://drive.google.com/…" />
-                </label>
-                <label class="cs-field full">Notes<textarea @bind="_description" disabled="@(!_canEditNotes)" rows="3"></textarea></label>
-                @if (_link is { Length: > 0 } && TaskId is not null)
+                @if (_phase == TaskPhase.PostProduction)
                 {
-                    <div class="full"><a class="cs-btn ghost sm" href="@_link" target="_blank" rel="noopener"><MudIcon Icon="@Icons.Material.Outlined.OpenInNew" Size="Size.Small" />Open link</a></div>
+                    <label class="cs-field">Post date <span class="cs-card-sub">(optional · reminder that morning)</span>
+                        <span class="cs-input-clear">
+                            <input type="date" @bind="_postDate" disabled="@(!_manage)" />
+                            @if (_postDate is not null && _manage) { <button type="button" class="cs-icon-btn" title="Clear post date" aria-label="Clear post date" @onclick="() => _postDate = null"><MudIcon Icon="@Icons.Material.Outlined.Close" Style="font-size:16px" /></button> }
+                        </span>
+                    </label>
                 }
+                @if (_phase == TaskPhase.PostProduction)
+                {
+                <div class="cs-field">
+                    <span>Priority</span>
+                    <div class="cs-prio-pick" role="radiogroup" aria-label="Priority">
+                        @foreach (var p in Work.Priorities)
+                        {
+                            <button type="button" role="radio" aria-checked="@(_priority == p)" title="@Work.Label(p)" disabled="@(!_manage)"
+                                    class="cs-prio-tag @Work.PrioClass(p) @(_priority == p ? "on" : "")" @onclick="() => _priority = p">@Work.Code(p)</button>
+                        }
+                        <span class="cs-card-sub">@Work.Label(_priority)[5..]</span>
+                    </div>
+                </div>
+                }
+
+                <div class="cs-field full">
+                    <span>Links <span class="cs-card-sub">(moodboard, footage, edit or post)</span></span>
+                    <LinkListEditor Links="_links" Enabled="_canEditNotes" ShowOpen="TaskId is not null" />
+                </div>
+                <label class="cs-field full">Notes<textarea @bind="_description" disabled="@(!_canEditNotes)" rows="3"></textarea></label>
                 @if (_error is not null) { <div class="cs-error full">@_error</div> }
             </div>
         }
@@ -88,7 +98,6 @@
     [CascadingParameter] private IMudDialogInstance Dialog { get; set; } = default!;
     /// <summary>Open an existing task; leave empty to create one.</summary>
     [Parameter] public Guid? TaskId { get; set; }
-    [Parameter] public TaskPhase Phase { get; set; } = TaskPhase.Production;
     [Parameter] public TaskStage? Stage { get; set; }
     [Parameter] public Guid? ClientId { get; set; }
     [Parameter] public DateOnly? DueDate { get; set; }
@@ -99,21 +108,23 @@
     private TaskPhase _phase;
     private TaskStage _stage, _originalStage;
     private string _title = "";
-    private string? _description, _link, _error;
-    private Guid? _clientId, _assigneeId;
-    private DateTime? _due;
-    private Priority _priority = Priority.Medium;
+    private string? _description, _error;
+    private Guid? _clientId;
+    private List<Guid> _assignees = [];
+    private List<string> _links = [];
+    private DateTime? _due, _postDate;
+    private Priority _priority = Priority.P3;
     private bool _loading = true, _busy;
 
     private bool _manage => State.Can("ManageTasks");
-    private bool Mine => _task?.AssigneeId == State.Me?.Member.Id;
+    private bool Mine => _task is not null && State.Me is { } me && _task.AssigneeIds.Contains(me.Member.Id);
     private bool _canEditNotes => _manage || (TaskId is not null && Mine);
     private bool _canMove => _manage || (TaskId is not null && Mine);
 
     protected override async Task OnInitializedAsync()
     {
-        _phase = Phase;
-        _stage = _originalStage = Stage ?? Work.Stages(Phase)[0];
+        _phase = TaskPhase.PostProduction;
+        _stage = _originalStage = Stage is { } st && Work.Stages(TaskPhase.PostProduction).Contains(st) ? st : Work.Stages(TaskPhase.PostProduction)[0];
         _clientId = ClientId;
         _due = DueDate?.ToDateTime(TimeOnly.MinValue);
 
@@ -133,22 +144,18 @@
             _stage = _originalStage = _task.Stage;
             _title = _task.Title;
             _description = _task.Description;
-            _link = _task.Link;
+            _links = _task.Links.ToList();
             _clientId = _task.ClientId;
-            _assigneeId = _task.AssigneeId;
+            _assignees = _task.AssigneeIds.ToList();
             _due = _task.DueDate?.ToDateTime(TimeOnly.MinValue);
+            _postDate = _task.PostDate?.ToDateTime(TimeOnly.MinValue);
             _priority = _task.Priority;
         }
         _loading = false;
     }
 
-    private void SetPhase(TaskPhase p)
-    {
-        _phase = p;
-        _stage = Work.Stages(p)[0];
-        // Keep the assignee only if their role fits the new board.
-        if (_members.FirstOrDefault(m => m.Id == _assigneeId) is { } a && !Work.Covers(a.Tier, a.WorkArea, p)) _assigneeId = null;
-    }
+    private List<string> CleanLinks() => LinkListEditor.Clean(_links);
+    private DateOnly? Post => _postDate is { } d ? DateOnly.FromDateTime(d) : null;
 
     private async Task SaveAsync()
     {
@@ -160,8 +167,8 @@
             {
                 var r = await Client.CreateTask.ExecuteAsync(new CreateTaskInput
                 {
-                    Title = _title.Trim(), Phase = _phase, Stage = _stage, ClientId = _clientId, AssigneeId = _assigneeId,
-                    DueDate = due, Priority = _priority, Link = _link, Description = _description,
+                    Title = _title.Trim(), Stage = _stage, ClientId = _clientId, AssigneeIds = _assignees,
+                    DueDate = due, PostDate = Post, Priority = _priority, Links = CleanLinks(), Description = _description,
                 });
                 if (r.IsErrorResult()) { _error = r.Errors[0].Message; return; }
                 Snackbar.Add($"Created {r.Data!.CreateTask.Key}", Severity.Success);
@@ -170,8 +177,8 @@
             {
                 var u = await Client.UpdateTask.ExecuteAsync(TaskId.Value, new UpdateTaskInput
                 {
-                    Title = _title.Trim(), ClientId = _clientId, AssigneeId = _assigneeId, DueDate = due, Priority = _priority,
-                    Link = _link, Description = _description,
+                    Title = _title.Trim(), ClientId = _clientId, AssigneeIds = _assignees, DueDate = due, Priority = _priority,
+                    Links = CleanLinks(), Description = _description, PostDate = Post,
                 }, _task!.Version);
                 if (u.IsErrorResult()) { _error = u.Errors[0].Message; return; }
                 if (_stage != _originalStage)

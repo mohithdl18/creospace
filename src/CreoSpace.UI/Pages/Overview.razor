@@ -73,8 +73,8 @@ else
                 <a href="/production?shoot=@s.Id" style="display:flex;gap:12px;text-decoration:none;color:inherit;align-items:center">
                     <span class="cs-shoot-date" style="width:52px;padding:6px 0"><span>@s.Date.ToString("MMM")</span><b style="font-size:1.05rem">@s.Date.Day</b></span>
                     <span style="min-width:0">
-                        <b style="font-weight:500;font-size:.8125rem;display:block">@s.Title</b>
-                        <span style="font-size:.6875rem;opacity:.75">@Work.Time(s.StartTime)@(s.ClientName is { } c ? $" · {c}" : "")@(s.CinematographerName is { } m ? $" · {m}" : "")@(s.Location is { } l ? $" · {l}" : "")</span>
+                        <b style="font-weight:500;font-size:.8125rem;display:block"><span style="opacity:.6">@s.Key</span> @s.Title</b>
+                        <span style="font-size:.6875rem;opacity:.75">@Work.Time(s.StartTime)@(s.Days > 1 ? $" · {s.Days} days" : "")@(s.ClientName is { } c ? $" · {c}" : "")@(s.CinematographerName is { } m ? $" · {m}" : "")@(s.Location is { } l ? $" · {l}" : "")</span>
                     </span>
                 </a>
             }
@@ -93,7 +93,7 @@ else
                         {
                             <div class="@Work.CssClass(phase)">
                                 <div style="height:6px;border-radius:6px;background:var(--cat-soft);overflow:hidden"><div style="height:100%;width:@(s.Count * 100 / max)%;background:var(--cat)"></div></div>
-                                <div style="display:flex;justify-content:space-between;font-size:.6875rem;margin-top:4px"><span class="cs-card-sub">@s.Label</span><b style="font-weight:500">@s.Count</b></div>
+                                <div class="cs-glance-l"><span class="cs-card-sub">@s.Label</span><b>@s.Count</b></div>
                             </div>
                         }
                     </div>

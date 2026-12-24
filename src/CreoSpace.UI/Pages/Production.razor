@@ -46,26 +46,30 @@ else
         {
             @foreach (var s in _shoots)
             {
-                var past = s.Date < Work.Today || s.Status != ShootStatus.Scheduled;
-                var mine = s.CinematographerId == State.Me?.Member.Id;
+                var past = s.EndDate < Work.Today || s.Status != ShootStatus.Scheduled;
+                var mine = State.Me is { } me && s.CinematographerIds.Contains(me.Member.Id);
+                var day = Work.Today.DayNumber - s.Date.DayNumber + 1;
                 <div class="cs-shoot-row @(past ? "past" : "")" id="shoot-@s.Id" style="@(s.Id == ShootParam ? "background:var(--cs-lime-soft);border-radius:16px;padding-inline:10px" : "")">
                     <div class="cs-shoot-date"><span>@s.Date.ToString("MMM")</span><b>@s.Date.Day</b><span>@s.Date.ToString("ddd")</span></div>
                     <div style="min-width:0">
-                        <div class="cs-shoot-title">@s.Title</div>
+                        <div class="cs-shoot-title"><span class="cs-task-no">@s.Key</span> @s.Title</div>
                         <div class="cs-shoot-meta">
-                            <span><MudIcon Icon="@Icons.Material.Outlined.Schedule" Style="font-size:13px;vertical-align:-2px" /> @Work.Time(s.StartTime)@(s.EndTime is { } e ? $" – {Work.Time(e)}" : "")</span>
+                            <span><MudIcon Icon="@Icons.Material.Outlined.Schedule" Style="font-size:13px;vertical-align:-2px" /> @Work.Time(s.StartTime)</span>
+                            @if (s.Days > 1) { <span><MudIcon Icon="@Icons.Material.Outlined.DateRange" Style="font-size:13px;vertical-align:-2px" /> @s.Days days · to @s.EndDate.ToString("d MMM")</span> }
                             @if (s.Client is { } c) { <span>@c.BusinessName</span> }
                             @if (s.Location is { } l) { <span><MudIcon Icon="@Icons.Material.Outlined.Place" Style="font-size:13px;vertical-align:-2px" /> @l</span> }
-                            <span>
-                                <span class="cs-person-dot" style="background:@Work.PersonColour(s.CinematographerId, _memberOrder)"></span>@(s.Cinematographer?.DisplayName ?? "No cinematographer yet")
-                            </span>
+                            @if (s.CinematographerIds.Count == 0) { <span><span class="cs-person-dot" style="background:#9CA3AF"></span>No cinematographer yet</span> }
+                            @foreach (var who in s.CinematographerIds)
+                            {
+                                <span><span class="cs-person-dot" style="background:@Work.PersonColour(who, _memberOrder)"></span>@NameOf(who)</span>
+                            }
                         </div>
                         <div class="cs-task-meta" style="margin-top:6px">
                             @switch (s.Status)
                             {
                                 case ShootStatus.Cancelled: <span class="cs-chip danger">Cancelled</span> break;
                                 case ShootStatus.Shot: <span class="cs-chip ok">Shot</span> break;
-                                default: <span class="cs-chip">@(s.Date == Work.Today ? "Today" : s.Date < Work.Today ? "Date passed" : "Scheduled")</span> break;
+                                default: <span class="cs-chip">@(s.Date <= Work.Today && s.EndDate >= Work.Today ? (s.Days > 1 ? $"Today · day {day}/{s.Days}" : "Today") : s.EndDate < Work.Today ? "Date passed" : "Scheduled")</span> break;
                             }
                             @if (s.HasData)
                             {
@@ -74,7 +78,12 @@ else
                                 @if (!s.BackupDone) { <span class="cs-chip warn">No backup yet</span> }
                             }
                             else if (s.Status != ShootStatus.Cancelled && s.Date <= Work.Today) { <span class="cs-chip warn">Awaiting data</span> }
-                            @if (s.MoodboardUrl is { } mb) { <a class="cs-chip cs-link-chip" href="@mb" target="_blank" rel="noopener"><MudIcon Icon="@Icons.Material.Outlined.Collections" Style="font-size:13px" />Moodboard</a> }
+                            @for (var i = 0; i < s.MoodboardUrls.Count; i++)
+                            {
+                                var mb = s.MoodboardUrls[i];
+                                <a class="cs-chip cs-link-chip" href="@mb" target="_blank" rel="noopener" title="@mb"><MudIcon Icon="@Icons.Material.Outlined.Collections" Style="font-size:13px" />@(s.MoodboardUrls.Count == 1 ? "Moodboard" : $"Moodboard {i + 1}")</a>
+                            }
+                            @if (s.MoodboardUrls.Count == 0 && s.Status == ShootStatus.Scheduled && s.Date >= Work.Today) { <span class="cs-chip warn">No moodboard yet</span> }
                         </div>
                     </div>
                     <div class="cs-shoot-actions">
@@ -112,6 +121,8 @@ else
     private List<IShootList_Shoots_Nodes>? _shoots;
     private int _needsData;
     private List<Guid> _memberOrder = [];
+    private IReadOnlyList<ILookups_Members_Nodes> _members = [];
+    private string NameOf(Guid id) => _members.FirstOrDefault(m => m.Id == id)?.DisplayName ?? "Former member";
     private string? _error;
     private System.Threading.Timer? _debounce;
 
@@ -123,12 +134,13 @@ else
         Realtime.WorkChanged += OnWorkChanged;
         Realtime.Reconnected += OnReconnected;
         var lookups = await Client.Lookups.ExecuteAsync();
-        _memberOrder = (lookups.Data?.Members?.Nodes ?? []).Select(m => m.Id).ToList();
+        _members = lookups.Data?.Members?.Nodes ?? [];
+        _memberOrder = _members.Select(m => m.Id).ToList();
         if (ShootParam is { } id)
         {
             var r = await Client.ShootList.ExecuteAsync(new ShootFilterInput { Id = new UuidOperationFilterInput { Eq = id } }, null);
             if (r.Data?.Shoots?.Nodes?.FirstOrDefault() is { } s)
-                _tab = s.Status == ShootStatus.Scheduled && s.Date >= Work.Today ? Tab.Upcoming : !s.HasData && s.Status != ShootStatus.Cancelled ? Tab.NeedsData : Tab.Past;
+                _tab = s.Status == ShootStatus.Scheduled && s.EndDate >= Work.Today ? Tab.Upcoming : !s.HasData && s.Status != ShootStatus.Cancelled ? Tab.NeedsData : Tab.Past;
         }
         await LoadAsync();
     }
@@ -139,10 +151,10 @@ else
         var today = Work.Today;
         var (where, order) = _tab switch
         {
-            Tab.Upcoming => (new ShootFilterInput { Date = new LocalDateOperationFilterInput { Gte = today }, Status = new ShootStatusOperationFilterInput { Eq = ShootStatus.Scheduled } },
+            Tab.Upcoming => (new ShootFilterInput { EndDate = new LocalDateOperationFilterInput { Gte = today }, Status = new ShootStatusOperationFilterInput { Eq = ShootStatus.Scheduled } },
                              new[] { new ShootSortInput { Date = SortEnumType.Asc }, new ShootSortInput { StartTime = SortEnumType.Asc } }),
             Tab.NeedsData => (NeedsDataFilter(today), new[] { new ShootSortInput { Date = SortEnumType.Desc } }),
-            _ => (new ShootFilterInput { Or = [new ShootFilterInput { Date = new LocalDateOperationFilterInput { Lt = today } }, new ShootFilterInput { Status = new ShootStatusOperationFilterInput { Neq = ShootStatus.Scheduled } }] },
+            _ => (new ShootFilterInput { Or = [new ShootFilterInput { EndDate = new LocalDateOperationFilterInput { Lt = today } }, new ShootFilterInput { Status = new ShootStatusOperationFilterInput { Neq = ShootStatus.Scheduled } }] },
                   new[] { new ShootSortInput { Date = SortEnumType.Desc }, new ShootSortInput { StartTime = SortEnumType.Desc } }),
         };
         var r = await Client.ShootList.ExecuteAsync(where, order);

@@ -1,0 +1,108 @@
+@* Android: notifications are compulsory. Until the phone allows them, this covers the app and asks again.
+   Once allowed, it registers the phone for push and turns live notifications into phone notifications. *@
+@implements IDisposable
+@inject IPhoneNotifications Phone
+@inject ICreoSpaceClient Client
+@inject RealtimeClient Realtime
+@inject NavigationManager Nav
+
+@if (Phone.IsRequired && _checked && !_allowed)
+{
+    <div class="cs-gate" role="dialog" aria-modal="true" aria-labelledby="gate-title">
+        <div class="cs-gate-card">
+            <div class="cs-gate-icon"><MudIcon Icon="@Icons.Material.Outlined.NotificationsActive" Style="font-size:34px" /></div>
+            <h2 id="gate-title">Turn on notifications</h2>
+            <p>CREO SPACE sends shoot call times, footage handovers, editing deadlines, post days and reminders to your phone. Notifications must be on to use the app.</p>
+            @if (!_askedOnce)
+            {
+                <button class="cs-btn dark" @onclick="AskAsync" disabled="@_busy">Allow notifications</button>
+            }
+            else
+            {
+                <p class="cs-gate-hint">Your phone has blocked notifications for CREO SPACE. Open settings, switch <b>Notifications</b> on, then come back.</p>
+                <button class="cs-btn dark" @onclick="Phone.OpenSettings">Open settings</button>
+                <button class="cs-btn ghost" @onclick="AskAsync" disabled="@_busy">Try again</button>
+            }
+        </div>
+    </div>
+}
+
+@code {
+    private bool _checked, _allowed, _askedOnce, _busy, _registered;
+    private System.Threading.Timer? _recheck;
+
+    protected override async Task OnInitializedAsync()
+    {
+        Realtime.NotificationReceived += OnNotification;
+        Phone.TokenChanged += OnToken;
+        Phone.OpenRequested += Open;
+        if (Phone.TakePendingLink() is { } link) Nav.NavigateTo(link);
+        if (!Phone.IsRequired) return;
+
+        _allowed = await Phone.IsAllowedAsync();
+        _checked = true;
+        if (_allowed) await RegisterAsync();
+        else
+        {
+            await AskAsync();
+            // Coming back from Settings: notice the change without a restart.
+            _recheck = new System.Threading.Timer(_ => _ = InvokeAsync(RecheckAsync), null, TimeSpan.FromSeconds(2), TimeSpan.FromSeconds(2));
+        }
+    }
+
+    private async Task AskAsync()
+    {
+        _busy = true;
+        _allowed = await Phone.RequestAsync();
+        _askedOnce = true;
+        _busy = false;
+        if (_allowed) await AllowedAsync();
+        StateHasChanged();
+    }
+
+    private async Task RecheckAsync()
+    {
+        if (_allowed) return;
+        if (await Phone.IsAllowedAsync()) { _allowed = true; await AllowedAsync(); StateHasChanged(); }
+    }
+
+    private async Task AllowedAsync()
+    {
+        _recheck?.Dispose();
+        _recheck = null;
+        await RegisterAsync();
+    }
+
+    private async Task RegisterAsync()
+    {
+        if (_registered) return;
+        if (await Phone.GetPushTokenAsync() is { Length: > 0 } token) await SendTokenAsync(token);
+    }
+
+    private async Task SendTokenAsync(string token)
+    {
+        var r = await Client.RegisterDevice.ExecuteAsync(Phone.Platform, token);
+        _registered = !r.IsErrorResult();
+    }
+
+    private void OnToken(string token) => _ = InvokeAsync(async () => { _registered = false; await SendTokenAsync(token); });
+
+    /// <summary>
+    /// While the app runs in the background, a new notification also appears on the phone. When the phone is registered
+    /// for push, Firebase delivers it instead (so it isn't shown twice).
+    /// </summary>
+    private void OnNotification(RealtimeNotification n)
+    {
+        if (Phone.IsRequired && !Phone.IsInForeground && !_registered) Phone.Show(n.Title, n.Body, n.DeepLink, n.IsPriority);
+    }
+
+    private void Open(string link) => _ = InvokeAsync(() => Nav.NavigateTo(link));
+
+    public void Dispose()
+    {
+        _recheck?.Dispose();
+        Realtime.NotificationReceived -= OnNotification;
+        Phone.TokenChanged -= OnToken;
+        Phone.OpenRequested -= Open;
+    }
+}

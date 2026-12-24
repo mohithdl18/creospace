@@ -21,6 +21,8 @@ public class Organisation : Entity, IAuditable, ISoftDeletable
 
     /// <summary>Last task number issued (T-001, T-002 …).</summary>
     public int TaskSequence { get; set; }
+    public int ShootSequence { get; set; }
+    public int ReminderSequence { get; set; }
 }
 
 /// <summary>Workspace-level configuration. Stored as an owned JSON column on Organisation.</summary>

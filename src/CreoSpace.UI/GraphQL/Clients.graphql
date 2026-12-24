@@ -14,10 +14,10 @@ query ClientDetail($id: UUID!) {
   }
   clientFiles(clientId: $id) { id fileName contentType sizeBytes storage location category createdAtUtc }
   tasks(first: 100, where: { clientId: { eq: $id } }, order: [{ dueDate: ASC }]) {
-    nodes { id key title phase stage dueDate completedAtUtc assignee { displayName } }
+    nodes { id key title phase stage priority dueDate completedAtUtc assigneeIds }
   }
   shoots(first: 50, where: { clientId: { eq: $id } }, order: [{ date: DESC }]) {
-    nodes { id title date startTime status hasData cinematographer { displayName } }
+    nodes { id key title date days startTime status hasData cinematographerIds }
   }
 }
 

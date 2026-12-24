@@ -2,7 +2,7 @@ query Dashboard {
   dashboard {
     today shootsToday shootsThisWeek tasksDueToday overdueTasks inEditing inReview awaitingData activeClients
     stages { phase stage label count }
-    upcomingShoots { id title date startTime location clientName cinematographerName hasData status }
+    upcomingShoots { id key title date days startTime location clientName cinematographerName hasData status }
     dueSoon { id key title phase stageLabel dueDate clientName assigneeName }
     remindersToday { id title time isDone }
   }

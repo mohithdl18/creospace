@@ -117,7 +117,7 @@ else
                 {
                     <a class="cs-list-item" href="/production?shoot=@s.Id">
                         <span class="cs-li-badge cat-prod" style="background:var(--cat-soft);color:var(--cat);font-weight:600">@s.Date.Day</span>
-                        <div class="cs-li-body"><div class="cs-li-title">@s.Title</div><div class="cs-li-sub">@s.Date.ToString("d MMM yyyy") · @Work.Time(s.StartTime)@(s.Cinematographer is { } m ? $" · {m.DisplayName}" : "")</div></div>
+                        <div class="cs-li-body"><div class="cs-li-title"><span class="cs-task-no">@s.Key</span> @s.Title</div><div class="cs-li-sub">@s.Date.ToString("d MMM yyyy")@(s.Days > 1 ? $" · {s.Days} days" : "") · @Work.Time(s.StartTime)@(s.CinematographerIds.Count > 0 ? $" · {s.CinematographerIds.Count} on crew" : "")</div></div>
                         @if (s.HasData) { <span class="cs-chip lime">Data in</span> } else if (s.Status == ShootStatus.Cancelled) { <span class="cs-chip danger">Cancelled</span> }
                     </a>
                 }
@@ -130,7 +130,7 @@ else
                     <a class="cs-list-item" href="/tasks?task=@t.Id">
                         <span class="cs-swatch @Work.CssClass(t.Phase)"></span>
                         <div class="cs-li-body"><div class="cs-li-title" style="@(t.CompletedAtUtc is not null ? "text-decoration:line-through;opacity:.6" : "")">@t.Title</div>
-                            <div class="cs-li-sub">@t.Key · @Work.Label(t.Stage)@(t.Assignee is { } a ? $" · {a.DisplayName}" : "")@(t.DueDate is { } d ? $" · due {Work.Due(d, Work.Today)}" : "")</div></div>
+                            <div class="cs-li-sub"><span class="cs-prio-tag sm @Work.PrioClass(t.Priority)">@Work.Code(t.Priority)</span> @t.Key · @Work.Label(t.Stage)@(t.AssigneeIds.Count > 0 ? $" · {t.AssigneeIds.Count} {(t.AssigneeIds.Count == 1 ? "person" : "people")}" : "")@(t.DueDate is { } d ? $" · due {Work.Due(d, Work.Today)}" : "")</div></div>
                     </a>
                 }
             </div>

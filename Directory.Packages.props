@@ -31,6 +31,13 @@
     <PackageVersion Include="Microsoft.AspNetCore.Components.Authorization" Version="$(AspNetVersion)" />
     <PackageVersion Include="Microsoft.AspNetCore.Components.WebView.Maui" Version="10.0.130" />
     <PackageVersion Include="Microsoft.Maui.Controls" Version="10.0.130" />
+    <!-- Android phone push (only used when google-services.json is present at build time). -->
+    <PackageVersion Include="Xamarin.Firebase.Messaging" Version="126.0.2" />
+    <PackageVersion Include="Xamarin.AndroidX.Collection.Ktx" Version="1.7.0" />
+    <PackageVersion Include="Xamarin.AndroidX.Fragment.Ktx" Version="1.9.1" />
+    <PackageVersion Include="Xamarin.AndroidX.Lifecycle.LiveData" Version="2.11.0.1" />
+    <PackageVersion Include="Xamarin.AndroidX.Lifecycle.LiveData.Core.Ktx" Version="2.11.0.1" />
+    <PackageVersion Include="Xamarin.AndroidX.Lifecycle.Process" Version="2.11.0.1" />
     <!-- Security pins for transitive dependencies -->
     <PackageVersion Include="System.Security.Cryptography.Pkcs" Version="$(AspNetVersion)" />
     <PackageVersion Include="Microsoft.Extensions.Identity.Core" Version="$(AspNetVersion)" />

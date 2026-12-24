@@ -42,7 +42,7 @@ public sealed class AccessGuard(AppDbContext db)
         var q = db.Tasks.AsQueryable();
         if (SeesAll) return q;
         var me = MemberId;
-        return q.Where(t => t.AssigneeId == me);
+        return q.Where(t => t.AssigneeIds.Contains(me));
     }
 
     /// <summary>Shoots the caller may see: all for tiers 1–2, the ones they film for tier 3.</summary>
@@ -51,7 +51,7 @@ public sealed class AccessGuard(AppDbContext db)
         var q = db.Shoots.AsQueryable();
         if (SeesAll) return q;
         var me = MemberId;
-        return q.Where(s => s.CinematographerId == me || db.Tasks.Any(t => t.ShootId == s.Id && t.AssigneeId == me));
+        return q.Where(s => s.CinematographerIds.Contains(me) || db.Tasks.Any(t => t.ShootId == s.Id && t.AssigneeIds.Contains(me)));
     }
 
     /// <summary>Managerial reminders: tiers 1–2 see all; tier 3 never sees them.</summary>

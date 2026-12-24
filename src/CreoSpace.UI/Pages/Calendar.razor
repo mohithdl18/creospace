@@ -24,9 +24,9 @@
     </div>
     <div class="cs-topbar-spacer"></div>
     <div class="cs-legend">
-        <span><i class="cat-prod"></i>Production</span>
-        <span><i class="cat-post"></i>Post-production</span>
-        @if (State.Can("ManageReminders")) { <span><i class="cat-mgr"></i>Managerial</span> }
+        <span><i class="cat-prod"></i>Shoots · P01</span>
+        <span><i class="cat-post"></i>Tasks · T01</span>
+        @if (State.Can("ManageReminders")) { <span><i class="cat-mgr"></i>Reminders · R01</span> }
     </div>
     @if (State.Can("ViewAllWork"))
     {
@@ -56,18 +56,16 @@ else if (_view == View.Month)
                          @onclick="() => _selected = day" tabindex="0" role="button" aria-label="@day.ToString("dddd d MMMM") · @list.Count items"
                          @onkeydown="e => SelectOnKey(e, day)">
                         <div class="cs-cal-date">@day.Day</div>
-                        @foreach (var item in list.Take(2))
-                        {
-                            <div class="cs-cal-item @Work.CssClass(item.Category) @(item.IsDone ? "done" : "")" title="@item.Title">
-                                @if (item.Time is { } t) { <span class="t">@Work.Time(t)</span> }<span class="n">@item.Title</span>
-                            </div>
-                        }
-                        @if (list.Count > 2)
-                        {
-                            <div class="cs-cal-dots" title="@(list.Count - 2) more">
-                                @foreach (var item in list.Skip(2).Take(8)) { <i class="@Work.CssClass(item.Category)"></i> }
-                            </div>
-                        }
+                        @* Colour + how many: blue shoots, light-blue tasks, purple reminders. Tap the day for the list. *@
+                        <div class="cs-cal-counts">
+                            @foreach (var cat in Work.Categories)
+                            {
+                                var ofKind = list.Where(x => x.Category == cat).ToList();
+                                if (ofKind.Count == 0) continue;
+                                <span class="cs-count @Work.CssClass(cat) @(ofKind.All(x => x.IsDone) ? "done" : "")"
+                                      title="@string.Join("\n", ofKind.Select(x => x.Title))">@ofKind.Count</span>
+                            }
+                        </div>
                     </div>
                 }
             </div>

@@ -38,6 +38,8 @@ public static class MauiProgram
         builder.Services.AddSingleton<CreoSpace.UI.Services.IAppUpdater>(new CreoSpace.App.WinUI.WindowsAppUpdater($"{apiUrl.TrimEnd('/')}/updates/windows"));
 #elif ANDROID
         builder.Services.AddSingleton<CreoSpace.UI.Services.IAppUpdater>(new AndroidAppUpdater(apiUrl));
+        // Phone notifications are compulsory on Android (the app asks until they're allowed).
+        builder.Services.AddSingleton<CreoSpace.UI.Services.IPhoneNotifications, AndroidPhoneNotifications>();
 #endif
         builder.Services.AddCreoSpaceUi(apiUrl);
 

@@ -275,6 +275,8 @@ type Organisation {
   updatedByUserId: UUID
   settings: OrganisationSettings!
   taskSequence: Int!
+  shootSequence: Int!
+  reminderSequence: Int!
   id: UUID!
 }
 
@@ -324,6 +326,7 @@ type Query @authorize {
 }
 
 type Reminder {
+  key: String!
   title: String!
   notes: String
   date: LocalDate!
@@ -362,16 +365,17 @@ type SearchHit {
 type Shoot {
   hasData: Boolean! @cost(weight: "10")
   dataReceivedAtUtc: DateTime
+  key: String!
   title: String!
   clientId: UUID
   client: Client
   date: LocalDate!
+  days: Int!
+  endDate: LocalDate!
   startTime: LocalTime!
-  endTime: LocalTime
   location: String
-  cinematographerId: UUID
-  cinematographer: Member
-  moodboardUrl: String
+  cinematographerIds: [UUID!]!
+  moodboardUrls: [String!]!
   notes: String
   status: ShootStatus!
   dataReceivedById: UUID
@@ -392,6 +396,7 @@ type Shoot {
 
 type ShootSummary {
   id: UUID!
+  key: String!
   title: String!
   date: LocalDate!
   startTime: LocalTime!
@@ -400,6 +405,7 @@ type ShootSummary {
   cinematographerName: String
   hasData: Boolean!
   status: ShootStatus!
+  days: Int!
 }
 
 "A connection to a list of items."
@@ -438,13 +444,13 @@ type Task {
   phase: TaskPhase!
   stage: TaskStage!
   rank: Float!
-  assigneeId: UUID
-  assignee: Member
+  assigneeIds: [UUID!]!
   dueDate: LocalDate
+  postDate: LocalDate
   priority: Priority!
   shootId: UUID
   shoot: Shoot
-  link: String
+  links: [String!]!
   completedAtUtc: DateTime
   organisationId: UUID!
   createdAtUtc: DateTime!
@@ -598,15 +604,14 @@ input ClientStatusOperationFilterInput {
 
 input CreateTaskInput {
   title: String!
-  phase: TaskPhase!
   description: String
   clientId: UUID
   stage: TaskStage
-  assigneeId: UUID
+  assigneeIds: [UUID!]
   dueDate: LocalDate
   priority: Priority
-  shootId: UUID
-  link: String
+  links: [String!]
+  postDate: LocalDate
 }
 
 input DateTimeOperationFilterInput {
@@ -706,6 +711,20 @@ input InviteRequestInput {
   departmentId: UUID
   sendEmail: Boolean! = true
   role: TeamRole
+}
+
+input ListStringOperationFilterInput {
+  all: StringOperationFilterInput @cost(weight: "10")
+  none: StringOperationFilterInput @cost(weight: "10")
+  some: StringOperationFilterInput @cost(weight: "10")
+  any: Boolean @cost(weight: "10")
+}
+
+input ListUuidOperationFilterInput {
+  all: UuidOperationFilterInput @cost(weight: "10")
+  none: UuidOperationFilterInput @cost(weight: "10")
+  some: UuidOperationFilterInput @cost(weight: "10")
+  any: Boolean @cost(weight: "10")
 }
 
 input LocalDateOperationFilterInput {
@@ -859,6 +878,7 @@ input PriorityOperationFilterInput {
 input ReminderFilterInput {
   and: [ReminderFilterInput!]
   or: [ReminderFilterInput!]
+  key: StringOperationFilterInput
   title: StringOperationFilterInput
   notes: StringOperationFilterInput
   date: LocalDateOperationFilterInput
@@ -889,6 +909,7 @@ input ReminderInput {
 }
 
 input ReminderSortInput {
+  key: SortEnumType @cost(weight: "10")
   title: SortEnumType @cost(weight: "10")
   notes: SortEnumType @cost(weight: "10")
   date: SortEnumType @cost(weight: "10")
@@ -923,16 +944,17 @@ input ShootDataInput {
 input ShootFilterInput {
   and: [ShootFilterInput!]
   or: [ShootFilterInput!]
+  key: StringOperationFilterInput
   title: StringOperationFilterInput
   clientId: UuidOperationFilterInput
   client: ClientFilterInput
   date: LocalDateOperationFilterInput
+  days: IntOperationFilterInput
+  endDate: LocalDateOperationFilterInput
   startTime: LocalTimeOperationFilterInput
-  endTime: LocalTimeOperationFilterInput
   location: StringOperationFilterInput
-  cinematographerId: UuidOperationFilterInput
-  cinematographer: MemberFilterInput
-  moodboardUrl: StringOperationFilterInput
+  cinematographerIds: ListUuidOperationFilterInput
+  moodboardUrls: ListStringOperationFilterInput
   notes: StringOperationFilterInput
   status: ShootStatusOperationFilterInput
   dataReceivedAtUtc: DateTimeOperationFilterInput
@@ -959,26 +981,25 @@ input ShootInput {
   title: String!
   date: LocalDate!
   startTime: LocalTime!
-  endTime: LocalTime
+  days: Int! = 1
   clientId: UUID
   location: String
-  cinematographerId: UUID
-  moodboardUrl: String
+  cinematographerIds: [UUID!]
+  moodboardUrls: [String!]
   notes: String
   addToBoard: Boolean! = true
 }
 
 input ShootSortInput {
+  key: SortEnumType @cost(weight: "10")
   title: SortEnumType @cost(weight: "10")
   clientId: SortEnumType @cost(weight: "10")
   client: ClientSortInput @cost(weight: "10")
   date: SortEnumType @cost(weight: "10")
+  days: SortEnumType @cost(weight: "10")
+  endDate: SortEnumType @cost(weight: "10")
   startTime: SortEnumType @cost(weight: "10")
-  endTime: SortEnumType @cost(weight: "10")
   location: SortEnumType @cost(weight: "10")
-  cinematographerId: SortEnumType @cost(weight: "10")
-  cinematographer: MemberSortInput @cost(weight: "10")
-  moodboardUrl: SortEnumType @cost(weight: "10")
   notes: SortEnumType @cost(weight: "10")
   status: SortEnumType @cost(weight: "10")
   dataReceivedAtUtc: SortEnumType @cost(weight: "10")
@@ -1041,10 +1062,11 @@ input UpdateTaskInput {
   title: String!
   description: String
   clientId: UUID
-  assigneeId: UUID
+  assigneeIds: [UUID!]
   dueDate: LocalDate
   priority: Priority!
-  link: String
+  links: [String!]
+  postDate: LocalDate
 }
 
 input UuidOperationFilterInput {
@@ -1080,13 +1102,13 @@ input WorkTaskFilterInput {
   phase: TaskPhaseOperationFilterInput
   stage: TaskStageOperationFilterInput
   rank: FloatOperationFilterInput
-  assigneeId: UuidOperationFilterInput
-  assignee: MemberFilterInput
+  assigneeIds: ListUuidOperationFilterInput
   dueDate: LocalDateOperationFilterInput
+  postDate: LocalDateOperationFilterInput
   priority: PriorityOperationFilterInput
   shootId: UuidOperationFilterInput
   shoot: ShootFilterInput
-  link: StringOperationFilterInput
+  links: ListStringOperationFilterInput
   completedAtUtc: DateTimeOperationFilterInput
   organisationId: UuidOperationFilterInput
   createdAtUtc: DateTimeOperationFilterInput
@@ -1108,13 +1130,11 @@ input WorkTaskSortInput {
   phase: SortEnumType @cost(weight: "10")
   stage: SortEnumType @cost(weight: "10")
   rank: SortEnumType @cost(weight: "10")
-  assigneeId: SortEnumType @cost(weight: "10")
-  assignee: MemberSortInput @cost(weight: "10")
   dueDate: SortEnumType @cost(weight: "10")
+  postDate: SortEnumType @cost(weight: "10")
   priority: SortEnumType @cost(weight: "10")
   shootId: SortEnumType @cost(weight: "10")
   shoot: ShootSortInput @cost(weight: "10")
-  link: SortEnumType @cost(weight: "10")
   completedAtUtc: SortEnumType @cost(weight: "10")
   organisationId: SortEnumType @cost(weight: "10")
   createdAtUtc: SortEnumType @cost(weight: "10")
@@ -1179,10 +1199,10 @@ enum NotificationCategory {
 }
 
 enum Priority {
-  LOW
-  MEDIUM
-  HIGH
-  URGENT
+  P1
+  P2
+  P3
+  P4
 }
 
 enum ShootStatus {

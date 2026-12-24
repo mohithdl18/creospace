@@ -31,3 +31,6 @@ query Lookups {
   members(first: 300, where: { isActive: { eq: true } }, order: [{ displayName: ASC }]) { nodes { id displayName tier workArea designation } }
   clients(first: 500, where: { status: { neq: ARCHIVED } }) { nodes { id businessName } }
 }
+
+# Phone push: tell the server where to send this person's notifications.
+mutation RegisterDevice($platform: DevicePlatform!, $token: String!) { registerDevice(platform: $platform, pushToken: $token) }

@@ -10,12 +10,18 @@
               android:grantUriPermissions="true">
       <meta-data android:name="android.support.FILE_PROVIDER_PATHS" android:resource="@xml/file_paths" />
     </provider>
+    <!-- Firebase (when set up) shows background notifications on our high-priority channel with the CREO icon. -->
+    <meta-data android:name="com.google.firebase.messaging.default_notification_channel_id" android:value="creo_alerts" />
+    <meta-data android:name="com.google.firebase.messaging.default_notification_icon" android:resource="@drawable/ic_stat_creo" />
+    <meta-data android:name="com.google.firebase.messaging.default_notification_color" android:resource="@android:color/black" />
   </application>
   <uses-permission android:name="android.permission.ACCESS_NETWORK_STATE" />
   <uses-permission android:name="android.permission.INTERNET" />
   <!-- In-app updates: open the system installer for a downloaded APK (the person always confirms). -->
   <uses-permission android:name="android.permission.REQUEST_INSTALL_PACKAGES" />
+  <!-- Notifications are compulsory: the app asks for this on first launch and keeps asking until it's allowed. -->
   <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
+  <uses-permission android:name="android.permission.VIBRATE" />
   <uses-permission android:name="android.permission.CAMERA" />
   <uses-permission android:name="android.permission.READ_MEDIA_IMAGES" />
   <uses-permission android:name="android.permission.READ_MEDIA_VIDEO" />

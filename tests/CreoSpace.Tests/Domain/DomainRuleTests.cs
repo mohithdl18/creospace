@@ -74,6 +74,15 @@ public class InputCleaningTests
     public void Social_handles_become_links(string input, string site, string expected) => Assert.Equal(expected, ClientService.Social(input, site));
 
     [Fact]
+    public void Task_numbers_have_at_least_two_digits()
+    {
+        Assert.Equal("T01", TaskKeys.Format(1));
+        Assert.Equal("T99", TaskKeys.Format(99));
+        Assert.Equal("T100", TaskKeys.Format(100));
+        Assert.Equal("T1234", TaskKeys.Format(1234));
+    }
+
+    [Fact]
     public void Links_are_checked()
     {
         Assert.Equal("https://drive.google.com/x", TaskService.CleanUrl("drive.google.com/x"));

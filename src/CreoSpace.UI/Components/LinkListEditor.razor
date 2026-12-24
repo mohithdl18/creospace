@@ -1,0 +1,30 @@
+@* A list of links: one box each, × to remove, "Add link" for another. Blank boxes are ignored when saving. *@
+<div class="cs-links">
+    @for (var i = 0; i < Links.Count; i++)
+    {
+        var index = i;
+        <div class="cs-link-row">
+            <input value="@Links[index]" @onchange="e => Links[index] = e.Value?.ToString() ?? string.Empty" disabled="@(!Enabled)"
+                   placeholder="@Placeholder" aria-label="@($"{ItemLabel} {index + 1}")" inputmode="url" autocomplete="off" />
+            @if (ShowOpen && Looks(Links[index])) { <a class="cs-icon-btn" href="@Href(Links[index])" target="_blank" rel="noopener" title="Open"><MudIcon Icon="@Icons.Material.Outlined.OpenInNew" Style="font-size:16px" /></a> }
+            @if (Enabled) { <button type="button" class="cs-icon-btn" aria-label="@($"Remove {ItemLabel.ToLowerInvariant()} {index + 1}")" title="Remove" @onclick="() => Links.RemoveAt(index)"><MudIcon Icon="@Icons.Material.Outlined.Close" Style="font-size:16px" /></button> }
+        </div>
+    }
+    @if (Links.Count == 0 && !Enabled) { <span class="cs-card-sub">None</span> }
+    @if (Enabled && Links.Count < 20)
+    {
+        <button type="button" class="cs-add-btn" @onclick="() => Links.Add(string.Empty)"><MudIcon Icon="@Icons.Material.Filled.Add" Style="font-size:16px" />Add @ItemLabel.ToLowerInvariant()</button>
+    }
+</div>
+
+@code {
+    [Parameter, EditorRequired] public List<string> Links { get; set; } = [];
+    [Parameter] public bool Enabled { get; set; } = true;
+    [Parameter] public bool ShowOpen { get; set; }
+    [Parameter] public string ItemLabel { get; set; } = "Link";
+    [Parameter] public string Placeholder { get; set; } = "https://drive.google.com/…";
+
+    public static List<string> Clean(IEnumerable<string> links) => links.Where(l => !string.IsNullOrWhiteSpace(l)).Select(l => l.Trim()).ToList();
+    private static bool Looks(string? url) => !string.IsNullOrWhiteSpace(url) && url.Contains('.');
+    private static string Href(string url) => url.Contains("://") ? url.Trim() : "https://" + url.Trim();
+}

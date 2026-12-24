@@ -1,0 +1,71 @@
+@* Chips for the chosen people, × to remove, and a + button that opens a list of the people who can be added. *@
+<div class="cs-people">
+    @foreach (var id in Selected.ToList())
+    {
+        var name = NameOf(id);
+        <span class="cs-person-chip" style="@(Colour is null ? "" : $"--p:{Colour(id)}")">
+            @if (Colour is not null) { <span class="cs-person-dot" style="background:@Colour(id)"></span> }
+            else { <span class="cs-avatar xs">@Format.Initials(name)</span> }
+            @name
+            @if (Enabled) { <button type="button" aria-label="Remove @name" @onclick="() => RemoveAsync(id)">×</button> }
+        </span>
+    }
+    @if (Selected.Count == 0 && !Enabled) { <span class="cs-card-sub">@EmptyText</span> }
+    @if (Enabled)
+    {
+        var options = Members.Where(m => !Selected.Contains(m.Id) && (Filter?.Invoke(m) ?? true)).ToList();
+        @if (_adding)
+        {
+            <select class="cs-person-add" @onchange="AddAsync" @onblur="() => _adding = false" aria-label="@AddLabel" @ref="_select">
+                <option value="">Choose…</option>
+                @foreach (var m in options) { <option value="@m.Id">@m.DisplayName · @Work.Label(Work.RoleOf(m.Tier, m.WorkArea))</option> }
+            </select>
+        }
+        else if (options.Count > 0)
+        {
+            <button type="button" class="cs-add-btn" @onclick="() => _adding = true" aria-label="@AddLabel" title="@AddLabel">
+                <MudIcon Icon="@Icons.Material.Filled.Add" Style="font-size:16px" />@(Selected.Count == 0 ? AddLabel : "")
+            </button>
+        }
+        else if (Selected.Count == 0) { <span class="cs-card-sub">Nobody with the right role yet. Set roles on the Team page.</span> }
+    }
+</div>
+
+@code {
+    [Parameter, EditorRequired] public IReadOnlyList<ILookups_Members_Nodes> Members { get; set; } = [];
+    [Parameter, EditorRequired] public List<Guid> Selected { get; set; } = [];
+    [Parameter] public EventCallback<List<Guid>> SelectedChanged { get; set; }
+    /// <summary>Who may be added (already-chosen people always stay visible).</summary>
+    [Parameter] public Func<ILookups_Members_Nodes, bool>? Filter { get; set; }
+    [Parameter] public bool Enabled { get; set; } = true;
+    [Parameter] public string AddLabel { get; set; } = "Add person";
+    [Parameter] public string EmptyText { get; set; } = "Unassigned";
+    /// <summary>Optional colour per person (shown as a dot instead of initials).</summary>
+    [Parameter] public Func<Guid, string>? Colour { get; set; }
+
+    private bool _adding;
+    private ElementReference _select;
+
+    private string NameOf(Guid id) => Members.FirstOrDefault(m => m.Id == id)?.DisplayName ?? "Former member";
+
+    private async Task AddAsync(ChangeEventArgs e)
+    {
+        _adding = false;
+        if (Guid.TryParse(e.Value?.ToString(), out var id) && !Selected.Contains(id))
+        {
+            Selected.Add(id);
+            await SelectedChanged.InvokeAsync(Selected);
+        }
+    }
+
+    private async Task RemoveAsync(Guid id)
+    {
+        Selected.Remove(id);
+        await SelectedChanged.InvokeAsync(Selected);
+    }
+
+    protected override async Task OnAfterRenderAsync(bool firstRender)
+    {
+        if (_adding) { try { await _select.FocusAsync(); } catch { /* not on screen yet */ } }
+    }
+}

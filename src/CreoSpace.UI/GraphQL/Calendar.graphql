@@ -5,7 +5,7 @@ query CalendarRange($from: LocalDate!, $to: LocalDate!, $mineOnly: Boolean!) {
 }
 
 query ReminderById($from: LocalDate!, $to: LocalDate!, $id: UUID!) {
-  reminders(from: $from, to: $to, where: { id: { eq: $id } }) { id title notes date time memberId clientId isDone }
+  reminders(from: $from, to: $to, where: { id: { eq: $id } }) { id key title notes date time memberId clientId isDone }
 }
 
 mutation CreateReminder($input: ReminderInput!) { createReminder(input: $input) { id } }

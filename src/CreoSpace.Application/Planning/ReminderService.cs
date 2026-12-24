@@ -19,6 +19,8 @@ public sealed class ReminderService(AppDbContext db, AccessGuard guard, IRealtim
         guard.Require(Permission.ManageReminders);
         var r = new Reminder { Title = "" };
         await ApplyAsync(r, input, ct);
+        // Number taken last, so a rejected reminder never leaves a gap (R01, R02 …).
+        r.Key = ReminderKeys.Format(await db.NextReminderNumberAsync(ct));
         db.Reminders.Add(r);
         await db.SaveChangesAsync(ct);
         await PublishAsync(r.Id);

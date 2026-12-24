@@ -8,7 +8,7 @@
 <PageHeader Title="Team" Crumb="@(_team is null ? "" : $"{(_team.Members?.Nodes ?? []).Count(m => m.IsActive)} active")" />
 
 <div class="cs-toolbar">
-    <div class="cs-legend">
+    <div class="cs-legend cs-legend-roles">
         <span><span class="cs-swatch cat-prod"></span><b>Production</b> shoots, moodboards, footage</span>
         <span><span class="cs-swatch cat-post"></span><b>Post-production</b> editing, posting</span>
         <span><b>Manager</b> clients, tasks, shoots, team</span>

@@ -28,7 +28,7 @@ public static class Work
 
     public static string Label(TaskPhase p) => p == TaskPhase.Production ? "Production" : "Post-production";
 
-    /// <summary>CSS class for the three calendar colours: Production, Post-production, Managerial.</summary>
+    /// <summary>CSS class for the three colours: shoots P01 (dark blue), tasks T01 (light blue), reminders R01 (purple).</summary>
     public static string CssClass(CalendarCategory c) => c switch
     {
         CalendarCategory.Production => "cat-prod",
@@ -36,14 +36,39 @@ public static class Work
         _ => "cat-mgr",
     };
 
+    // ---- Priority: P1 urgent (red) → P4 low (green)
+    public static readonly Priority[] Priorities = [Priority.P1, Priority.P2, Priority.P3, Priority.P4];
+    public static string Code(Priority p) => p.ToString(); // "P1"
+    public static string Label(Priority p) => p switch
+    {
+        Priority.P1 => "P1 · Urgent",
+        Priority.P2 => "P2 · High",
+        Priority.P3 => "P3 · Normal",
+        _ => "P4 · Low",
+    };
+    public static string PrioClass(Priority p) => "prio-" + p.ToString().ToLowerInvariant();
+
+    /// <summary>"Created 24 Dec, 1:05 pm" in the viewer's local time.</summary>
+    public static string Created(DateTimeOffset utc) => "Created " + utc.ToLocalTime().ToString("d MMM, h:mm tt").Replace("AM", "am").Replace("PM", "pm");
+
     public static string CssClass(TaskPhase p) => p == TaskPhase.Production ? "cat-prod" : "cat-post";
 
     public static string Label(CalendarCategory c) => c switch
     {
         CalendarCategory.Production => "Production",
         CalendarCategory.PostProduction => "Post-production",
-        _ => "Managerial",
+        _ => "Reminders",
     };
+
+    /// <summary>The number prefix for each colour: P (shoots), T (tasks), R (reminders).</summary>
+    public static string Prefix(CalendarCategory c) => c switch
+    {
+        CalendarCategory.Production => "P",
+        CalendarCategory.PostProduction => "T",
+        _ => "R",
+    };
+
+    public static readonly CalendarCategory[] Categories = [CalendarCategory.Production, CalendarCategory.PostProduction, CalendarCategory.Managerial];
 
     /// <summary>Distinct, readable colours for cinematographers on the shoot calendar (stable per person).</summary>
     private static readonly string[] Palette = ["#7C5CFF", "#0EA5E9", "#F97316", "#10B981", "#E11D48", "#A16207", "#6366F1", "#14B8A6", "#DB2777", "#65A30D"];

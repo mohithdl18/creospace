@@ -8,7 +8,7 @@
         else
         {
             <div class="cs-form-grid">
-                <div class="full"><span class="cs-chip"><span class="cs-swatch cat-mgr"></span>Managerial · shows on the calendar only</span></div>
+                <div class="full"><span class="cs-chip"><span class="cs-swatch cat-mgr"></span>Reminder · calendar only · goes to the person and the managers</span>@if (_key is not null) { <span class="cs-chip dark" style="margin-left:6px">@_key</span> }</div>
                 <label class="cs-field full">Reminder *<input @bind="_title" @bind:event="oninput" maxlength="300" placeholder="e.g. Send December invoice to Le Kéne" /></label>
                 <label class="cs-field">Date *<input type="date" @bind="_date" /></label>
                 <label class="cs-field">Time <span class="cs-card-sub">(optional)</span><input type="time" @bind="_time" /></label>
@@ -43,7 +43,7 @@
     private IReadOnlyList<ILookups_Members_Nodes> _managers = [];
     private IReadOnlyList<ILookups_Clients_Nodes> _clients = [];
     private string _title = "";
-    private string? _notes, _error;
+    private string? _notes, _error, _key;
     private DateTime? _date;
     private TimeOnly? _time;
     private Guid? _memberId, _clientId;
@@ -64,7 +64,7 @@
             var r = await Client.ReminderById.ExecuteAsync(d, d, id);
             if (r.Data?.Reminders.FirstOrDefault() is { } rem)
             {
-                _title = rem.Title; _notes = rem.Notes; _date = rem.Date.ToDateTime(TimeOnly.MinValue);
+                _title = rem.Title; _notes = rem.Notes; _key = rem.Key; _date = rem.Date.ToDateTime(TimeOnly.MinValue);
                 _time = rem.Time; _memberId = rem.MemberId; _clientId = rem.ClientId;
             }
         }

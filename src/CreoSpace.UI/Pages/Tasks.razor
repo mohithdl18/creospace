@@ -39,9 +39,16 @@
         <input placeholder="Filter cards" @bind="_filter" @bind:event="oninput" aria-label="Filter cards" />
     </label>
     <div class="cs-topbar-spacer"></div>
-    @if (State.Can("ManageTasks"))
+    <div class="cs-prio-legend @(_phase == TaskPhase.Production ? "hidden" : "")" aria-label="Priority colours">
+        @foreach (var p in Work.Priorities) { <span class="cs-prio-tag @Work.PrioClass(p)" title="@Work.Label(p)">@Work.Code(p)</span> }
+    </div>
+    @if (_phase == TaskPhase.PostProduction && State.Can("ManageTasks"))
     {
         <button class="cs-btn dark" @onclick="() => NewAsync(null)"><MudIcon Icon="@Icons.Material.Filled.Add" Size="Size.Small" />New task</button>
+    }
+    else if (_phase == TaskPhase.Production && State.Can("ManageShoots"))
+    {
+        <button class="cs-btn dark" @onclick="ScheduleShootAsync" title="Production cards are created from shoots"><MudIcon Icon="@Icons.Material.Outlined.Videocam" Size="Size.Small" />Schedule a shoot</button>
     }
 </div>
 
@@ -69,7 +76,7 @@ else
                     <div class="cs-col-head">
                         <span class="cs-col-title">@Work.Label(s)</span>
                         <span class="cs-col-count">@count</span>
-                        @if (State.Can("ManageTasks"))
+                        @if (_phase == TaskPhase.PostProduction && State.Can("ManageTasks"))
                         {
                             <button class="cs-icon-btn" style="width:28px;height:28px;border:0;background:transparent" @onclick="() => NewAsync(s)" aria-label="Add a card to @Work.Label(s)" title="Add a card here">
                                 <MudIcon Icon="@Icons.Material.Outlined.Add" Style="font-size:16px" />
@@ -81,11 +88,11 @@ else
             }
         </ChildContent>
         <ItemRenderer>
-            <div class="cs-task @(context.Done ? "done" : "") @(context.Pending ? "cs-skeleton" : "")" @onclick="() => OpenAsync(context.Id)"
+            <div class="cs-task @(_phase == TaskPhase.PostProduction ? Work.PrioClass(context.Priority) : "") @(context.Done ? "done" : "") @(context.Pending ? "cs-skeleton" : "")" @onclick="() => OpenAsync(context.Id)"
                  tabindex="0" role="button" aria-label="Open @context.Key" @onkeydown="e => OpenOnKeyAsync(e, context.Id)">
                 <div class="cs-task-key">
-                    <span class="cs-prio @context.Priority" title="@Format.Enum(context.Priority) priority"></span>
-                    @context.Key
+                    @if (_phase == TaskPhase.PostProduction) { <span class="cs-prio-tag @Work.PrioClass(context.Priority)" title="@Work.Label(context.Priority)">@Work.Code(context.Priority)</span> }
+                    <span class="cs-task-created">@Work.Created(context.CreatedAt)</span>
                     @if (context.ShootId is not null) { <MudIcon Icon="@Icons.Material.Outlined.Videocam" Style="font-size:14px" title="From a scheduled shoot" /> }
                     <span style="flex:1"></span>
                     @if (CanMove(context) || State.Can("ManageTasks"))
@@ -106,14 +113,15 @@ else
                         </span>
                     }
                 </div>
-                <div class="cs-task-title">@context.Title</div>
-                @if (context.ClientName is not null || context.Link is not null)
+                <div class="cs-task-title"><span class="cs-task-no">@context.Key</span> @context.Title</div>
+                @if (context.ClientName is not null || context.Links.Count > 0)
                 {
                     <div class="cs-task-meta">
                         @if (context.ClientName is { } cn) { <span class="cs-chip">@cn</span> }
-                        @if (context.Link is { } link)
+                        @for (var i = 0; i < context.Links.Count; i++)
                         {
-                            <a class="cs-chip cs-link-chip" href="@link" target="_blank" rel="noopener" @onclick:stopPropagation="true"><MudIcon Icon="@Icons.Material.Outlined.Link" Style="font-size:13px" />Link</a>
+                            var link = context.Links[i];
+                            <a class="cs-chip cs-link-chip" href="@link" target="_blank" rel="noopener" title="@link" @onclick:stopPropagation="true"><MudIcon Icon="@Icons.Material.Outlined.Link" Style="font-size:13px" />@(context.Links.Count == 1 ? "Link" : $"Link {i + 1}")</a>
                         }
                     </div>
                 }
@@ -126,8 +134,20 @@ else
                                 <MudIcon Icon="@Icons.Material.Outlined.Event" Style="font-size:13px;vertical-align:-2px" /> @Work.Due(due, Work.Today)
                             </span>
                         }
+                        @if (context.PostDate is { } post)
+                        {
+                            <span class="cs-post-date @(post == Work.Today && !context.Done ? "today" : "")" title="Post date">
+                                <MudIcon Icon="@Icons.Material.Outlined.Send" Style="font-size:12px;vertical-align:-2px" /> @(post == Work.Today ? "Post today" : "Post " + post.ToString("d MMM"))
+                            </span>
+                        }
                     </span>
-                    @if (context.AssigneeName is { } an) { <span class="cs-avatar xs" title="@an">@Format.Initials(an)</span> }
+                    @if (context.AssigneeIds.Count > 0)
+                    {
+                        <span class="cs-avatars" title="@string.Join(", ", context.AssigneeIds.Select(NameOf))">
+                            @foreach (var who in context.AssigneeIds.Take(4)) { <span class="cs-avatar xs">@Format.Initials(NameOf(who))</span> }
+                            @if (context.AssigneeIds.Count > 4) { <span class="cs-avatar xs more">+@(context.AssigneeIds.Count - 4)</span> }
+                        </span>
+                    }
                     else if (State.Can("ManageTasks")) { <span class="cs-card-sub" style="font-size:.6875rem">Unassigned</span> }
                 </div>
             </div>
@@ -145,12 +165,13 @@ else
         public double Rank { get; set; }
         public Priority Priority { get; set; }
         public DateOnly? DueDate { get; set; }
-        public string? Link { get; set; }
+        public DateOnly? PostDate { get; set; }
+        public List<string> Links { get; set; } = [];
+        public DateTimeOffset CreatedAt { get; init; }
         public Guid? ShootId { get; set; }
         public Guid? ClientId { get; set; }
         public string? ClientName { get; set; }
-        public Guid? AssigneeId { get; set; }
-        public string? AssigneeName { get; set; }
+        public List<Guid> AssigneeIds { get; set; } = [];
         public bool Pending { get; set; }
         public bool Done => Work.IsFinal(Stage);
     }
@@ -169,12 +190,12 @@ else
 
     private IEnumerable<Card> Visible => (_cards ?? []).Where(c =>
         (_clientFilter == "" || c.ClientId?.ToString() == _clientFilter) &&
-        (_personFilter == "" || (_personFilter == "none" ? c.AssigneeId is null : c.AssigneeId?.ToString() == _personFilter)) &&
+        (_personFilter == "" || (_personFilter == "none" ? c.AssigneeIds.Count == 0 : c.AssigneeIds.Any(a => a.ToString() == _personFilter))) &&
         (_filter.Length == 0 || c.Title.Contains(_filter, StringComparison.OrdinalIgnoreCase) || c.Key.Contains(_filter, StringComparison.OrdinalIgnoreCase)
                              || (c.ClientName?.Contains(_filter, StringComparison.OrdinalIgnoreCase) ?? false)))
         .OrderBy(c => c.Rank);
 
-    private bool CanMove(Card c) => State.Can("ManageTasks") || (c.AssigneeId == State.Me?.Member.Id && State.Can("UpdateOwnTask"));
+    private bool CanMove(Card c) => State.Can("ManageTasks") || (State.Me is { } me && c.AssigneeIds.Contains(me.Member.Id) && State.Can("UpdateOwnTask"));
 
     protected override async Task OnInitializedAsync()
     {
@@ -203,8 +224,8 @@ else
         if (r.IsErrorResult()) { _error = r.Errors[0].Message; return; }
         _cards = (r.Data!.Tasks?.Nodes ?? []).Select(t => new Card
         {
-            Id = t.Id, Key = t.Key, Title = t.Title, Stage = t.Stage, Rank = t.Rank, Priority = t.Priority, DueDate = t.DueDate, Link = t.Link,
-            ShootId = t.ShootId, ClientId = t.ClientId, ClientName = t.Client?.BusinessName, AssigneeId = t.AssigneeId, AssigneeName = t.Assignee?.DisplayName,
+            Id = t.Id, Key = t.Key, Title = t.Title, Stage = t.Stage, Rank = t.Rank, Priority = t.Priority, DueDate = t.DueDate, PostDate = t.PostDate, Links = t.Links.ToList(),
+            CreatedAt = t.CreatedAtUtc, ShootId = t.ShootId, ClientId = t.ClientId, ClientName = t.Client?.BusinessName, AssigneeIds = t.AssigneeIds.ToList(),
         }).ToList();
         StateHasChanged();
         _container?.Refresh();
@@ -262,11 +283,18 @@ else
         if (e.Key is "Enter" or " ") await OpenAsync(id);
     }
 
+    private string NameOf(Guid id) => _members.FirstOrDefault(m => m.Id == id)?.DisplayName ?? "Former member";
+
+    private async Task ScheduleShootAsync()
+    {
+        var d = await Dialogs.ShowAsync<ShootDialog>("Schedule a shoot");
+        if (await d.Result is { Canceled: false }) await LoadAsync();
+    }
+
     private async Task NewAsync(TaskStage? stage)
     {
-        var dialog = await Dialogs.ShowAsync<TaskDialog>("New task", new DialogParameters<TaskDialog>
+        var dialog = await Dialogs.ShowAsync<TaskDialog>("New post-production task", new DialogParameters<TaskDialog>
         {
-            { x => x.Phase, _phase },
             { x => x.Stage, stage },
             { x => x.ClientId, Guid.TryParse(_clientFilter, out var c) ? c : null },
         });

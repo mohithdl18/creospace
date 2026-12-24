@@ -5,21 +5,21 @@ query ShootList($where: ShootFilterInput, $order: [ShootSortInput!]) {
 }
 
 fragment ShootRow on Shoot {
-  id title date startTime endTime location status moodboardUrl notes version
+  id key title date days endDate startTime location status moodboardUrls notes version createdAtUtc
   clientId client { businessName }
-  cinematographerId cinematographer { displayName }
+  cinematographerIds
   hasData dataReceivedAtUtc dataLink dataSizeGb cardCount backupDone dataNotes
   dataReceivedBy { displayName }
 }
 
 # The view-only shoot calendar (colour per cinematographer).
 query ShootCalendar($from: LocalDate!, $to: LocalDate!) {
-  shoots(first: 500, where: { date: { gte: $from, lte: $to }, status: { neq: CANCELLED } }, order: [{ date: ASC }, { startTime: ASC }]) {
-    nodes { id title date startTime location cinematographerId cinematographer { displayName } client { businessName } status }
+  shoots(first: 500, where: { date: { lte: $to }, endDate: { gte: $from }, status: { neq: CANCELLED } }, order: [{ date: ASC }, { startTime: ASC }]) {
+    nodes { id key title date days startTime location cinematographerIds client { businessName } status }
   }
 }
 
-mutation CreateShoot($input: ShootInput!) { createShoot(input: $input) { id } }
+mutation CreateShoot($input: ShootInput!) { createShoot(input: $input) { id key } }
 mutation UpdateShoot($id: UUID!, $input: ShootInput!, $version: Long) { updateShoot(id: $id, input: $input, expectedVersion: $version) { id } }
 mutation SetShootStatus($id: UUID!, $status: ShootStatus!) { setShootStatus(id: $id, status: $status) { id status } }
 mutation RecordShootData($id: UUID!, $input: ShootDataInput!) { recordShootData(id: $id, input: $input) { id } }

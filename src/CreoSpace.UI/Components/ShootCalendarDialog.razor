@@ -9,7 +9,7 @@
             <div class="cs-topbar-spacer"></div>
             <div class="cs-legend" style="flex-wrap:wrap">
                 @foreach (var p in _people) { <span><span class="cs-person-dot" style="background:@Work.PersonColour(p.Id, _order)"></span>@p.Name</span> }
-                @if (_shoots.Any(s => s.CinematographerId is null)) { <span><span class="cs-person-dot" style="background:#9CA3AF"></span>Unassigned</span> }
+                @if (_shoots.Any(s => s.CinematographerIds.Count == 0)) { <span><span class="cs-person-dot" style="background:#9CA3AF"></span>Unassigned</span> }
             </div>
         </div>
         <div class="cs-cal">
@@ -19,18 +19,24 @@
                 var day = _start.AddDays(i);
                 <div class="cs-cal-cell @(day.Month != _month.Month ? "out" : "") @(day == Work.Today ? "today" : "")" style="min-height:86px">
                     <div class="cs-cal-date">@day.Day</div>
-                    @foreach (var s in _shoots.Where(s => s.Date == day))
-                    {
-                        <div class="cs-cal-item person" style="--p:@Work.PersonColour(s.CinematographerId, _order)"
-                             title="@($"{Work.Time(s.StartTime)} · {s.Title}{(s.Client is { } c ? $" · {c.BusinessName}" : "")}{(s.Cinematographer is { } m ? $" · {m.DisplayName}" : "")}{(s.Location is { } l ? $" · {l}" : "")}")">
-                            <span class="t">@Work.Time(s.StartTime)</span><span class="n">@s.Title</span>
-                        </div>
+                    @{
+                        var today = _shoots.Where(s => s.Date <= day && s.Date.AddDays(s.Days - 1) >= day).ToList();
+                        var byPerson = today.SelectMany(s => s.CinematographerIds.Count == 0 ? [(Guid?)null] : s.CinematographerIds.Select(c => (Guid?)c))
+                            .GroupBy(p => p).ToList();
                     }
+                    <div class="cs-cal-counts">
+                        @foreach (var g in byPerson)
+                        {
+                            var shootsOf = today.Where(s => g.Key is null ? s.CinematographerIds.Count == 0 : s.CinematographerIds.Contains(g.Key.Value)).ToList();
+                            <span class="cs-count" style="--cat:@(g.Key is null ? "#9CA3AF" : Work.PersonColour(g.Key, _order))"
+                                  title="@($"{(g.Key is { } id ? NameOf(id) : "Unassigned")}: " + string.Join(", ", shootsOf.Select(s => $"{s.Key} {s.Title} ({Work.Time(s.StartTime)})")))">@shootsOf.Count</span>
+                        }
+                    </div>
                 </div>
             }
         </div>
         @if (_loading) { <div class="cs-card-sub" style="margin-top:8px">Loading…</div> }
-        <div class="cs-card-sub" style="margin-top:10px">View only · hover a shoot for details. Schedule or change shoots from the Production list.</div>
+        <div class="cs-card-sub" style="margin-top:10px">View only · each colour is a cinematographer and the number is how many shoots they have that day (hover for details). Schedule or change shoots from the Production list.</div>
     </DialogContent>
     <DialogActions>
         <button class="cs-btn dark" @onclick="() => Dialog.Close()">Close</button>
@@ -44,6 +50,8 @@
     private IReadOnlyList<IShootCalendar_Shoots_Nodes> _shoots = [];
     private List<(Guid Id, string Name)> _people = [];
     private List<Guid> _order = [];
+    private IReadOnlyList<ILookups_Members_Nodes> _members = [];
+    private string NameOf(Guid id) => _members.FirstOrDefault(m => m.Id == id)?.DisplayName ?? "Someone";
     private bool _loading;
     private DateOnly _start => Work.WeekStart(_month);
 
@@ -51,7 +59,8 @@
     {
         // Colours follow the team list (alphabetical), so each cinematographer keeps the same colour every month.
         var lookups = await Client.Lookups.ExecuteAsync();
-        _order = (lookups.Data?.Members?.Nodes ?? []).Select(m => m.Id).ToList();
+        _members = lookups.Data?.Members?.Nodes ?? [];
+        _order = _members.Select(m => m.Id).ToList();
         await LoadAsync();
     }
 
@@ -60,8 +69,8 @@
         _loading = true;
         var r = await Client.ShootCalendar.ExecuteAsync(_start, _start.AddDays(41));
         _shoots = r.Data?.Shoots?.Nodes ?? [];
-        _people = _shoots.Where(s => s.CinematographerId is not null).GroupBy(s => s.CinematographerId!.Value)
-            .Select(g => (g.Key, g.First().Cinematographer?.DisplayName ?? "Someone")).OrderBy(p => p.Item2).ToList();
+        _people = _shoots.SelectMany(s => s.CinematographerIds).Distinct()
+            .Select(id => (id, NameOf(id))).OrderBy(p => p.Item2).ToList();
         _loading = false;
     }
 

@@ -39,6 +39,7 @@ public static class UiServices
         services.AddSingleton<RealtimeClient>();
         // Hosts that can update themselves register their own IAppUpdater (the MAUI app on Windows and Android).
         services.TryAddSingleton<IAppUpdater, NoAppUpdater>();
+        services.TryAddSingleton<IPhoneNotifications, NoPhoneNotifications>();
         services.AddSingleton<AppUpdateState>();
         return services;
     }

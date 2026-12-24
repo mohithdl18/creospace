@@ -31,12 +31,13 @@ public enum TaskStage
     Posted = 14,
 }
 
+/// <summary>P1 is the most urgent, P4 the least. Colours on cards run red → orange → yellow → green.</summary>
 public enum Priority
 {
-    Low,
-    Medium,
-    High,
-    Urgent,
+    P1 = 1,
+    P2 = 2,
+    P3 = 3,
+    P4 = 4,
 }
 
 public static class TaskStages
@@ -65,10 +66,16 @@ public static class TaskStages
     };
 }
 
+public static class TaskKeys
+{
+    /// <summary>T01 … T99, then T100, T101 … (at least two digits).</summary>
+    public static string Format(int number) => "T" + number.ToString("00");
+}
+
 /// <summary>A card on the Production or Post-production board.</summary>
 public class WorkTask : OrgEntity
 {
-    /// <summary>Workspace-wide number shown on cards, e.g. T-042.</summary>
+    /// <summary>Workspace-wide number shown before the title, e.g. T07 or T142.</summary>
     public required string Key { get; set; }
     public required string Title { get; set; }
     public string? Description { get; set; }
@@ -81,18 +88,20 @@ public class WorkTask : OrgEntity
     /// <summary>Order inside a column (smaller = higher).</summary>
     public double Rank { get; set; }
 
-    public Guid? AssigneeId { get; set; }
-    public Member? Assignee { get; set; }
+    /// <summary>Everyone working on this card (empty = unassigned).</summary>
+    public List<Guid> AssigneeIds { get; set; } = [];
 
     public DateOnly? DueDate { get; set; }
-    public Priority Priority { get; set; } = Priority.Medium;
+    /// <summary>Optional day the content goes live; everyone on the card gets a reminder that morning.</summary>
+    public DateOnly? PostDate { get; set; }
+    public Priority Priority { get; set; } = Priority.P3;
 
     /// <summary>Set when the card belongs to a scheduled shoot.</summary>
     public Guid? ShootId { get; set; }
     public Shoot? Shoot { get; set; }
 
-    /// <summary>Moodboard, footage folder, edit or posted link — whatever this stage produces.</summary>
-    public string? Link { get; set; }
+    /// <summary>Moodboard, footage folder, edit or posted links — whatever this card needs.</summary>
+    public List<string> Links { get; set; } = [];
     public DateTime? CompletedAtUtc { get; set; }
 }
 

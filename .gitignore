@@ -9,3 +9,6 @@ TestResults/
 secrets/*
 !secrets/README.md
 deploy/backups/
+
+# Firebase app config (written by the release workflow from a secret; never commit)
+src/CreoSpace.App/Platforms/Android/google-services.json
